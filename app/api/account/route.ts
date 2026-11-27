@@ -1,9 +1,9 @@
-﻿import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { accounts, passwordHash, session, signIn, verifyPassword } from "../../../lib/server";
+import { accounts, passwordHash, session, sessionSecret, signIn, verifyPassword } from "../../../lib/server";
 
-const input = z.object({ action: z.enum(["signup", "login", "logout", "profile"]), email: z.email().max(254).transform(v => v.toLowerCase()).optional(), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(8).max(128).optional(), language: z.enum(["en", "bn"]).optional() });
+const input = z.object({ action: z.enum(["signup", "login", "logout", "profile"]), email: z.string().trim().toLowerCase().pipe(z.email().max(254)).optional(), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(1).max(128).optional(), language: z.enum(["en", "bn"]).optional() });
 export async function POST(request: Request) {
   try {
     const body = input.parse(await request.json());
@@ -18,15 +18,18 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
     if (!body.email || !body.password) return Response.json({ error: "Enter a valid email and password." }, { status: 400 });
+    sessionSecret();
     if (body.action === "signup") {
+      if (body.password.length < 8) return Response.json({ error: "Use at least 8 characters for your password." }, { status: 400 });
       if (!body.name) return Response.json({ error: "Enter your name." }, { status: 400 });
       await accounts().createIndex({ email: 1 }, { unique: true });
       const id = randomUUID();
-      await accounts().insertOne({ _id: id, email: body.email, name: body.name, hash: passwordHash(body.password), language: "en" });
+      await accounts().insertOne({ _id: id, email: body.email, name: body.name, hash: await passwordHash(body.password), language: "en" });
       await signIn(id);
     } else {
       const account = await accounts().findOne({ email: body.email });
-      if (!account || !verifyPassword(body.password, account.hash)) return Response.json({ error: "Email or password is incorrect." }, { status: 401 });
+      const hash = account?.hash ?? "0".repeat(32) + ":" + "0".repeat(128);
+      if (!(await verifyPassword(body.password, hash)) || !account) return Response.json({ error: "Email or password is incorrect. New users should create an account first." }, { status: 401 });
       await signIn(account._id);
     }
     return Response.json({ ok: true });

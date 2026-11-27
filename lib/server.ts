@@ -1,4 +1,5 @@
-﻿import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { MongoClient } from "mongodb";
 import { cookies } from "next/headers";
 
@@ -10,16 +11,21 @@ export function database() {
   return client.db(process.env.MONGODB_DB || "mealmeter");
 }
 
-export function passwordHash(password: string, salt = randomBytes(16).toString("hex")) {
-  return salt + ":" + scryptSync(password, salt, 64).toString("hex");
+const deriveKey = promisify(scrypt);
+export async function passwordHash(password: string, salt = randomBytes(16).toString("hex")) {
+  return salt + ":" + ((await deriveKey(password, salt, 64)) as Buffer).toString("hex");
 }
-export function verifyPassword(password: string, hash: string) {
-  return timingSafeEqual(Buffer.from(hash), Buffer.from(passwordHash(password, hash.split(":")[0])));
+export async function verifyPassword(password: string, hash: string) {
+  if (!/^[0-9a-f]{32}:[0-9a-f]{128}$/.test(hash)) return false;
+  return timingSafeEqual(Buffer.from(hash), Buffer.from(await passwordHash(password, hash.split(":")[0])));
 }
-function signature(value: string) {
+export function sessionSecret() {
   const secret = process.env.SESSION_SECRET;
   if (!secret || secret.length < 32) throw new Error("SESSION_SECRET must contain at least 32 characters.");
-  return createHmac("sha256", secret).update(value).digest("hex");
+  return secret;
+}
+function signature(value: string) {
+  return createHmac("sha256", sessionSecret()).update(value).digest("hex");
 }
 export async function signIn(id: string) {
   const maxAge = 60 * 60 * 24 * 7;

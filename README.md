@@ -9,6 +9,12 @@ MealMeter tracks meals, deposits, and shared expenses for a mess. Sign in to cre
 3. Run `npm run dev` and open http://localhost:3000.
 4. Create an account and a mess. Add a member using their email. Give them their invitation code privately. They can sign up with that email and use the code to join.
 
+### Windows local preview with MongoDB
+
+Extract the [MongoDB Community Server ZIP](https://www.mongodb.com/docs/v8.0/tutorial/install-mongodb-on-windows-zip/) under `.local-mongo` and create a `.local-mongo/data` directory. Start `mongod.exe` from its `bin` directory with `--bind_ip 127.0.0.1 --port 27028 --dbpath <absolute path to .local-mongo/data>`. In `.env.local`, use `MONGODB_URI=mongodb://127.0.0.1:27028` and `MONGODB_DB=mealmeter`.
+
+With MongoDB running, start `npm.cmd run dev -- --hostname 127.0.0.1 --port 3174` and open http://127.0.0.1:3174. The local data directory retains your records across restarts. Keep `.env.local` and `.local-mongo` private. When hosting online, use a MongoDB instance reachable by your host and a separate production session secret.
+
 ## Deploy
 
 Use a Node.js host with Next.js support. Import the repository, set the same environment variables in the host, and allow that host to reach your MongoDB instance. For a self-managed Node.js host, run `npm ci`, `npm run build`, and `npm start` behind HTTPS. Production login cookies require HTTPS. Keep MongoDB credentials and the session secret in the host's environment settings.
