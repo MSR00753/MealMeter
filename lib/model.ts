@@ -6,23 +6,25 @@ export type MealRequest = { member: string; date: string; meals: [number, number
 export type Mess = { id: string; name: string; currency: string; cutoff: string; members: Member[]; periods: Period[]; requests: MealRequest[]; version: number };
 export const kinds: Record<Kind, string> = { meal: "Meals", deposit: "Deposits", "meal-cost": "Market expenses", individual: "Individual costs", shared: "Shared costs" };
 
+export function splitExpense(amount: number, members: string[]) {
+  if (!members.length) return [];
+  const base = Math.trunc(amount / members.length);
+  const remainder = amount - base * members.length;
+  return members.map((id, index) => ({ id, amount: base + (index < Math.abs(remainder) ? Math.sign(remainder) : 0) }));
+}
+
 export function summaries(period: Period) {
   const ids = new Set([...period.memberIds, ...Object.keys(period.opening)]);
   const people = Object.fromEntries([...ids].map(id => [id, { meals: 0, deposit: 0, mealCost: 0, individual: 0, shared: 0, opening: period.opening[id] ?? 0, cost: 0, balance: 0 }]));
   let market = 0;
-  function split(amount: number, members: string[], apply: (id: string, amount: number) => void) {
-    const base = Math.trunc(amount / members.length);
-    const remainder = amount - base * members.length;
-    members.forEach((id, index) => apply(id, base + (index < Math.abs(remainder) ? Math.sign(remainder) : 0)));
-  }
   for (const entry of period.entries) {
     if (entry.kind === "meal") for (const [id, values] of Object.entries(entry.meals)) people[id].meals += values.reduce((a, b) => a + b, 0);
     if (entry.kind === "deposit") people[entry.members[0]].deposit += entry.amount;
     if (entry.kind === "individual") people[entry.members[0]].individual += entry.amount;
-    if (entry.kind === "shared") split(entry.amount, entry.members, (id, amount) => { people[id].shared += amount; });
+    if (entry.kind === "shared") for (const share of splitExpense(entry.amount, entry.members)) people[share.id].shared += share.amount;
     if (entry.kind === "meal-cost") {
       market += entry.amount;
-      if (entry.credit) split(entry.amount, entry.members, (id, amount) => { people[id].deposit += amount; });
+      if (entry.credit) for (const share of splitExpense(entry.amount, entry.members)) people[share.id].deposit += share.amount;
     }
   }
   const mealUnits = Object.values(people).reduce((sum, person) => sum + person.meals, 0);

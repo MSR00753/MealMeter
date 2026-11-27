@@ -27,15 +27,21 @@ export function sessionSecret() {
 function signature(value: string) {
   return createHmac("sha256", sessionSecret()).update(value).digest("hex");
 }
-export async function signIn(id: string) {
+export async function signIn(id: string, version = 0) {
   const maxAge = 60 * 60 * 24 * 7;
-  const value = id + "." + (Date.now() + maxAge * 1000);
+  const value = id + "." + (Date.now() + maxAge * 1000) + "." + version;
   (await cookies()).set("mealmeter", value + "." + signature(value), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge });
 }
 export async function session() {
-  const [id, expires, hash] = ((await cookies()).get("mealmeter")?.value ?? "").split(".");
+  const token = ((await cookies()).get("mealmeter")?.value ?? "").split(".");
+  const [id, expires] = token;
+  const hash = token.at(-1) ?? "";
+  const version = token.length === 3 ? "0" : token[2];
   if (!/^[a-f0-9-]{36}$/.test(id) || !/^\d+$/.test(expires) || Number(expires) <= Date.now() || !/^[a-f0-9]{64}$/.test(hash)) return null;
-  return timingSafeEqual(Buffer.from(hash), Buffer.from(signature(id + "." + expires))) ? id : null;
+  if (![3, 4].includes(token.length) || !/^\d+$/.test(version)) return null;
+  if (!timingSafeEqual(Buffer.from(hash), Buffer.from(signature(token.slice(0, -1).join("."))))) return null;
+  const account = await accounts().findOne({ _id: id }, { projection: { sessionVersion: 1 } });
+  return account && String(account.sessionVersion ?? 0) === version ? id : null;
 }
-export type Account = { _id: string; email: string; name: string; hash: string; language: "en" | "bn" };
+export type Account = { _id: string; email: string; name: string; hash: string; language: "en" | "bn"; sessionVersion?: number; phone?: string };
 export const accounts = () => database().collection<Account>("accounts");

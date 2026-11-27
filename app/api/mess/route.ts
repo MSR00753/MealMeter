@@ -16,12 +16,13 @@ const entry = z.object({
   members: z.array(id).max(100), meals: z.record(id, meal), credit: z.boolean()
 });
 const command = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("create"), name: label }),
+  z.object({ action: z.literal("create"), name: label, start: date.optional() }),
   z.object({ action: z.literal("join"), code: z.string().regex(/^[a-f0-9]{40}$/) }),
   z.object({ action: z.literal("entry"), entry }),
   z.object({ action: z.literal("remove-entry"), id }),
   z.object({ action: z.literal("period"), name: label, carry: z.boolean() }),
   z.object({ action: z.literal("rename-period"), name: label }),
+  z.object({ action: z.literal("remove-period"), id }),
   z.object({ action: z.literal("member"), name: label, email: z.email().max(254).transform(v => v.toLowerCase()), role: z.enum(["manager", "member"]) }),
   z.object({ action: z.literal("remove-member"), id }),
   z.object({ action: z.literal("permission"), id, enabled: z.boolean() }),
@@ -50,7 +51,7 @@ export async function GET() {
     const account = await accounts().findOne({ _id: accountId }, { projection: { hash: 0 } });
     if (!account) return Response.json({ account: null, mess: null });
     const mess = await workspace(accountId);
-    return Response.json({ account: { email: account.email, name: account.name, language: account.language }, ...(mess ? present(mess, accountId) : { mess: null }) });
+    return Response.json({ account: { email: account.email, name: account.name, phone: account.phone ?? "" }, ...(mess ? present(mess, accountId) : { mess: null }) });
   } catch {
     return fail("Could not connect to the account or database service.", 503);
   }
@@ -74,11 +75,12 @@ export async function POST(request: Request) {
         return updated.modifiedCount ? Response.json({ ok: true }) : fail("This invitation is no longer valid.", 409);
       }
       const now = today();
+      if (body.start && body.start > now) return fail("Choose today or an earlier date for your first period.");
       await collection().insertOne({
         _id: randomUUID(), name: body.name, currency: "৳", cutoff: "10:00", version: 0,
         members: [{ id: accountId, name: account.name, email: account.email, role: "manager", active: true, bazar: "", permissions: false }],
         accountIds: [accountId], links: { [accountId]: accountId }, invites: {}, requests: [],
-        periods: [{ id: randomUUID(), name: new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "Asia/Dhaka" }).format(new Date()), start: now, entries: [], opening: {}, memberIds: [accountId] }]
+        periods: [{ id: randomUUID(), name: new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date((body.start ?? now) + "T00:00:00Z")), start: body.start ?? now, entries: [], opening: {}, memberIds: [accountId] }]
       });
       return Response.json({ ok: true });
     }
@@ -105,8 +107,16 @@ export async function POST(request: Request) {
       if (item.kind === "meal" && live.entries.some(row => row.id !== item.id && row.kind === "meal" && row.date === item.date && participants.some(member => member in row.meals))) return fail("A meal entry already exists for a selected member on that date.");
       live.entries = previous ? live.entries.map(row => row.id === item.id ? item : row) : [item, ...live.entries];
     }
-    if (body.action === "remove-entry") live.entries = live.entries.filter(row => row.id !== body.id);
+    if (body.action === "remove-entry") {
+      if (!live.entries.some(row => row.id === body.id)) return fail("That entry is no longer in the active period.", 404);
+      live.entries = live.entries.filter(row => row.id !== body.id);
+    }
     if (body.action === "rename-period") live.name = body.name;
+    if (body.action === "remove-period") {
+      const index = mess.periods.findIndex(period => period.id === body.id);
+      if (index < 2) return fail("Only archived periods older than the most recent closed period can be removed.");
+      mess.periods.splice(index, 1);
+    }
     if (body.action === "period") {
       const totals = summaries(live);
       if (live.entries.length && totals.market && !totals.meals) return fail("Record meals before closing a period with market expenses.");

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { accounts, passwordHash, session, sessionSecret, signIn, verifyPassword } from "../../../lib/server";
 
-const input = z.object({ action: z.enum(["signup", "login", "logout", "profile"]), email: z.string().trim().toLowerCase().pipe(z.email().max(254)).optional(), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(1).max(128).optional(), language: z.enum(["en", "bn"]).optional() });
+const input = z.object({ action: z.enum(["signup", "login", "logout", "profile", "password"]), email: z.string().trim().toLowerCase().pipe(z.email().max(254)).optional(), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(1).max(128).optional(), newPassword: z.string().min(8).max(128).optional(), phone: z.string().trim().max(30).regex(/^[+0-9 ().-]*$/).optional() });
 export async function POST(request: Request) {
   try {
     const body = input.parse(await request.json());
@@ -14,7 +14,20 @@ export async function POST(request: Request) {
     if (body.action === "profile") {
       const id = await session();
       if (!id) return Response.json({ error: "Please sign in." }, { status: 401 });
-      if (body.name && body.language) await accounts().updateOne({ _id: id }, { $set: { name: body.name, language: body.language } });
+      if (!body.name) return Response.json({ error: "Enter your name." }, { status: 400 });
+      await accounts().updateOne({ _id: id }, { $set: { name: body.name, phone: body.phone ?? "" } });
+      return Response.json({ ok: true });
+    }
+    if (body.action === "password") {
+      const id = await session();
+      if (!id) return Response.json({ error: "Please sign in." }, { status: 401 });
+      if (!body.password || !body.newPassword) return Response.json({ error: "Enter both passwords." }, { status: 400 });
+      const account = await accounts().findOne({ _id: id });
+      if (!account || !(await verifyPassword(body.password, account.hash))) return Response.json({ error: "Current password is incorrect." }, { status: 400 });
+      const version = (account.sessionVersion ?? 0) + 1;
+      const result = await accounts().updateOne({ _id: id, hash: account.hash }, { $set: { hash: await passwordHash(body.newPassword), sessionVersion: version } });
+      if (!result.modifiedCount) return Response.json({ error: "Password changed in another session. Sign in again." }, { status: 409 });
+      await signIn(id, version);
       return Response.json({ ok: true });
     }
     if (!body.email || !body.password) return Response.json({ error: "Enter a valid email and password." }, { status: 400 });
@@ -30,7 +43,7 @@ export async function POST(request: Request) {
       const account = await accounts().findOne({ email: body.email });
       const hash = account?.hash ?? "0".repeat(32) + ":" + "0".repeat(128);
       if (!(await verifyPassword(body.password, hash)) || !account) return Response.json({ error: "Email or password is incorrect. New users should create an account first." }, { status: 401 });
-      await signIn(account._id);
+      await signIn(account._id, account.sessionVersion);
     }
     return Response.json({ ok: true });
   } catch (error) {
