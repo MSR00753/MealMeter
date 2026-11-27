@@ -3,7 +3,7 @@ import { z } from "zod";
 import { summaries, requestDate, today, type Entry, type Mess } from "../../../lib/model";
 import { accounts, database, session } from "../../../lib/server";
 
-type Stored = Omit<Mess, "id"> & { _id: string; links: Record<string, string>; invites: Record<string, string> };
+type Stored = Omit<Mess, "id"> & { _id: string; accountIds: string[]; links: Record<string, string>; invites: Record<string, string> };
 const collection = () => database().collection<Stored>("messes");
 const label = z.string().trim().min(1).max(100);
 const id = z.uuid();
@@ -34,7 +34,7 @@ const command = z.discriminatedUnion("action", [
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 const workspace = (accountId: string) => collection().findOne({ ["links." + accountId]: { $exists: true } });
 function present(mess: Stored, accountId: string) {
-  const { _id, links, invites, ...data } = mess;
+  const { _id, accountIds, links, invites, ...data } = mess;
   const memberId = links[accountId];
   const actor = data.members.find(member => member.id === memberId);
   const manager = actor?.role === "manager";
@@ -63,20 +63,21 @@ export async function POST(request: Request) {
     const mess = await workspace(accountId);
     if (body.action === "create" || body.action === "join") {
       if (mess) return fail("Your account already belongs to a mess.", 409);
+      await collection().createIndex({ accountIds: 1 }, { unique: true });
       const account = await accounts().findOne({ _id: accountId });
       if (!account) return fail("Please sign in again.", 401);
       if (body.action === "join") {
-        const pending = await collection().findOne({ members: { $elemMatch: { email: account.email, active: true } } });
+        const pending = await collection().findOne({ members: { $elemMatch: { email: account.email, active: true } }, $expr: { $in: [body.code, { $map: { input: { $objectToArray: "$invites" }, in: "$$this.v" } }] } });
         const member = pending?.members.find(person => person.active && person.email === account.email && pending.invites[person.id] === body.code);
         if (!pending || !member) return fail("Invitation code or account email does not match.");
-        const updated = await collection().updateOne({ _id: pending._id, ["invites." + member.id]: body.code }, { $set: { ["links." + accountId]: member.id }, $unset: { ["invites." + member.id]: "" }, $inc: { version: 1 } });
+        const updated = await collection().updateOne({ _id: pending._id, ["invites." + member.id]: body.code }, { $set: { ["links." + accountId]: member.id }, $unset: { ["invites." + member.id]: "" }, $addToSet: { accountIds: accountId }, $inc: { version: 1 } });
         return updated.modifiedCount ? Response.json({ ok: true }) : fail("This invitation is no longer valid.", 409);
       }
       const now = today();
       await collection().insertOne({
         _id: accountId, name: body.name, currency: "৳", cutoff: "10:00", version: 0,
         members: [{ id: accountId, name: account.name, email: account.email, role: "manager", active: true, bazar: "", permissions: false }],
-        links: { [accountId]: accountId }, invites: {}, requests: [],
+        accountIds: [accountId], links: { [accountId]: accountId }, invites: {}, requests: [],
         periods: [{ id: randomUUID(), name: new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "Asia/Dhaka" }).format(new Date()), start: now, entries: [], opening: {}, memberIds: [accountId] }]
       });
       return Response.json({ ok: true });
@@ -125,6 +126,7 @@ export async function POST(request: Request) {
       const target = active.find(person => person.id === body.id);
       if (!target) return fail("That member was not found.");
       if (body.action === "manager" && target.id !== actor.id) {
+        if (!Object.values(mess.links).includes(target.id)) return fail("The new manager must accept their invitation first.");
         actor.role = "member";
         actor.permissions = false;
         target.role = "manager";
@@ -134,6 +136,7 @@ export async function POST(request: Request) {
         target.active = false;
         delete mess.invites[target.id];
         mess.links = Object.fromEntries(Object.entries(mess.links).filter(([, memberId]) => memberId !== target.id));
+        mess.accountIds = Object.keys(mess.links);
       }
       if (body.action === "permission") target.permissions = body.enabled;
       if (body.action === "bazar") target.bazar = body.date;
@@ -159,3 +162,4 @@ export async function POST(request: Request) {
     return fail("The database service is unavailable.", 503);
   }
 }
+
