@@ -95,7 +95,7 @@ export default function Dashboard() {
       if (!response.ok) throw new Error(result.error);
       await load();
       setModal("");
-      setNotice("Changes saved.");
+      setNotice(path === "mess" ? "Changes saved." : "");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not save changes.");
     } finally {
@@ -148,6 +148,24 @@ export default function Dashboard() {
         {editable && <td><button className="text-button" onClick={() => entryForm(row.kind, row)}>Edit</button> <button className="text-button danger" onClick={() => { setEdit(row); open("Remove entry"); }}>Remove</button></td>}</tr>)}
       {!rows.length && <tr><td colSpan={editable ? 5 : 4} className="empty">No entries in this view yet.</td></tr>}
     </tbody></table></div>;
+  }
+  function dailyMeals(period: Period) {
+    const byDate = new Map<string, Entry[]>();
+    for (const row of sorted(period)) {
+      if (row.kind !== "meal") continue;
+      const rows = byDate.get(row.date) ?? [];
+      rows.push(row);
+      byDate.set(row.date, rows);
+    }
+    const members = period.memberIds;
+    return <div className="table-wrap"><table><thead><tr><th>Date</th><th>Total meals</th>{members.map(id => <th key={id}>{memberName(id)}</th>)}{period === live && canRecord && <th>Actions</th>}</tr></thead>
+      <tbody>{[...byDate].map(([date, rows]) => {
+        const meals = Object.assign({}, ...rows.map(row => row.meals)) as Entry["meals"];
+        return <tr key={date}><td>{titleDate(date)}</td><td>{fmt(Object.values(meals).flat().reduce((total, value) => total + value, 0) / 100)}</td>
+          {members.map(id => <td key={id}>{meals[id] ? meals[id].map((value, index) => <small key={mealNames[index]}>{mealNames[index]} {fmt(value / 100)}</small>) : "—"}</td>)}
+          {period === live && canRecord && <td>{rows.map((row, index) => <div key={row.id}><button className="text-button" onClick={() => entryForm("meal", row)}>Edit{rows.length > 1 ? " " + (index + 1) : ""}</button>{" "}<button className="text-button danger" onClick={() => { setEdit(row); open("Remove entry"); }}>Remove</button></div>)}</td>}
+        </tr>;
+      })}{!byDate.size && <tr><td colSpan={members.length + 3} className="empty">No meal entries yet.</td></tr>}</tbody></table></div>;
   }
   const sorted = (period: Period) => [...period.entries].sort((a, b) => b.date.localeCompare(a.date));
   const isOnboarding = !!data.account && !data.mess;
@@ -219,7 +237,7 @@ export default function Dashboard() {
 
           {view === "Reports" && <section className="panel"><div className="section-head"><div><h2>Period details</h2><p>{report.end ? "Closed · " + titleDate(report.end) : "Active since " + titleDate(report.start)}</p></div><div className="actions"><select aria-label="Select period" value={report.id} onChange={event => setReportId(event.target.value)}>{mess.periods.map(period => <option key={period.id} value={period.id}>{period.name}</option>)}</select>{manager && report === live && <button className="secondary" onClick={() => open("Rename period")}>Rename</button>}<button className="secondary" onClick={() => void download(report)}><Download size={17} /> PDF</button></div></div>
             <div className="tabs"><button className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>All entries</button>{(Object.keys(kinds) as Kind[]).map(type => <button className={filter === type ? "selected" : ""} key={type} onClick={() => setFilter(type)}>{kinds[type]}</button>)}</div>
-            {table(sorted(report).filter(row => filter === "all" || row.kind === filter), !!canRecord && report === live)}
+            {filter === "meal" ? dailyMeals(report) : table(sorted(report).filter(row => filter === "all" || row.kind === filter), !!canRecord && report === live)}
             <h2 className="report-balances">Period balances</h2><div className="table-wrap"><table><thead><tr><th>Member</th><th>Opening</th><th>Deposits</th><th>Meal cost</th><th>Individual</th><th>Shared</th><th>Balance</th></tr></thead>
               <tbody>{Object.entries(summaries(report).people).map(([id, person]) => <tr key={id}><td>{memberName(id)}</td>{[person.opening, person.deposit, person.mealCost, person.individual, person.shared, person.balance].map((value, index) => <td key={index}>{money(value)}</td>)}</tr>)}</tbody></table></div>
           </section>}
@@ -246,8 +264,9 @@ export default function Dashboard() {
       {modal === "Help" && <><p>Track deposits, meals and expenses in your mess. The average meal rate comes from market expenses divided by recorded meals.</p><p>Each member’s balance includes opening credit and deposits, minus meal, individual, and shared costs.</p>{signedOut && <button className="primary" onClick={() => open("Create account")}>Create an account</button>}</>}
       {["Sign in", "Create account"].includes(modal) && <form className="form" onSubmit={event => submit(event, fields => ({ action: modal === "Sign in" ? "login" : "signup", email: fields.get("email"), password: fields.get("password"), name: fields.get("name") ?? undefined }), "account")}>
         {modal === "Create account" && <Field name="Your name"><input name="name" autoComplete="name" required maxLength={80} /></Field>}
-        <Field name="Email"><input name="email" type="email" autoComplete="email" required /></Field><Field name="Password"><input name="password" type="password" autoComplete={modal === "Sign in" ? "current-password" : "new-password"} minLength={8} maxLength={128} required /></Field>
-        <button className="primary" disabled={pending}>{modal}</button><button type="button" className="text-button" onClick={() => open(modal === "Sign in" ? "Create account" : "Sign in")}>{modal === "Sign in" ? "Create an account" : "Back to sign in"}</button>
+        <Field name="Email"><input name="email" type="email" autoComplete="email" maxLength={254} required /></Field><Field name="Password"><input name="password" type="password" autoComplete={modal === "Sign in" ? "current-password" : "new-password"} minLength={modal === "Create account" ? 8 : undefined} maxLength={128} required /></Field>
+        {modal === "Create account" && <small>Use at least 8 characters for your password.</small>}
+        <button className="primary" disabled={pending}>{pending ? "Please wait…" : modal}</button><button type="button" className="text-button" disabled={pending} onClick={() => open(modal === "Sign in" ? "Create account" : "Sign in")}>{modal === "Sign in" ? "New here? Create an account" : "Already registered? Sign in"}</button>
       </form>}
       {modal === "Profile" && <><form className="form" onSubmit={event => submit(event, fields => ({ action: "profile", name: fields.get("name"), language: fields.get("language") }), "account")}><Field name="Name"><input name="name" defaultValue={data.account?.name} required maxLength={80} /></Field><Field name="Email"><input readOnly value={data.account?.email ?? ""} /></Field><Field name="Preferred language"><select name="language" defaultValue={data.account?.language}><option value="en">English</option><option value="bn">বাংলা</option></select></Field><button className="primary" disabled={pending}>Save profile</button></form><button className="text-button" disabled={pending} onClick={() => { go("Overview"); void mutate("account", { action: "logout" }); }}>Sign out</button></>}
 
