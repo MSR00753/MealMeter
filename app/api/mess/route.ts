@@ -32,7 +32,7 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("delete"), name: label })
 ]);
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
-const workspace = (accountId: string) => collection().findOne({ ["links." + accountId]: { $exists: true } });
+const workspace = (accountId: string) => collection().findOne({ accountIds: accountId });
 function present(mess: Stored, accountId: string) {
   const { _id, accountIds, links, invites, ...data } = mess;
   const memberId = links[accountId];
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
       }
       const now = today();
       await collection().insertOne({
-        _id: accountId, name: body.name, currency: "৳", cutoff: "10:00", version: 0,
+        _id: randomUUID(), name: body.name, currency: "৳", cutoff: "10:00", version: 0,
         members: [{ id: accountId, name: account.name, email: account.email, role: "manager", active: true, bazar: "", permissions: false }],
         accountIds: [accountId], links: { [accountId]: accountId }, invites: {}, requests: [],
         periods: [{ id: randomUUID(), name: new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "Asia/Dhaka" }).format(new Date()), start: now, entries: [], opening: {}, memberIds: [accountId] }]
