@@ -1,0 +1,275 @@
+﻿"use client";
+
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import Image from "next/image";
+import { Activity, ArrowDownLeft, CalendarDays, ChevronRight, CircleHelp, Download, History, LayoutDashboard, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Users, Wallet, X } from "lucide-react";
+import { demo } from "../lib/demo";
+import { kinds, requestDate, summaries, today, type Entry, type Kind, type Mess, type Period } from "../lib/model";
+
+type Data = { account: { name: string; email: string; language: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string> };
+const nav = [
+  { key: "Overview", icon: LayoutDashboard }, { key: "Meals", icon: Soup }, { key: "Deposits", icon: Wallet },
+  { key: "Expenses", icon: ShoppingBag }, { key: "Reports", icon: History }, { key: "Members", icon: Users }, { key: "Settings", icon: Settings }
+];
+const mealNames = ["Breakfast", "Lunch", "Dinner"];
+const fmt = (value: number) => new Intl.NumberFormat("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+const empty: Data = { account: null, mess: null };
+const titleDate = (value: string) => new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value + "T00:00:00Z"));
+
+function Field({ name, children }: { name: string; children: ReactNode }) {
+  return <label className="field"><span>{name}</span>{children}</label>;
+}
+
+export default function Dashboard() {
+  const [data, setData] = useState<Data>(empty);
+  const [view, setView] = useState("Overview");
+  const [drawer, setDrawer] = useState(false);
+  const [modal, setModal] = useState("");
+  const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState(false);
+  const [kind, setKind] = useState<Kind>("meal");
+  const [filter, setFilter] = useState<Kind | "all">("all");
+  const [reportId, setReportId] = useState("");
+  const [edit, setEdit] = useState<Entry>();
+  const isDemo = !data.account;
+  const mess = data.mess ?? demo;
+  const live = mess.periods[0];
+  const actorId = data.memberId ?? "0";
+  const actor = mess.members.find(member => member.id === actorId);
+  const manager = actor?.role === "manager";
+  const canRecord = manager || actor?.permissions;
+  const active = mess.members.filter(member => member.active);
+  const report = mess.periods.find(period => period.id === reportId) ?? live;
+  const metrics = summaries(live);
+  const mine = metrics.people[actorId];
+  const money = (cents: number) => (cents < 0 ? "−" : "") + mess.currency + fmt(Math.abs(cents) / 100);
+  const memberName = (id: string) => mess.members.find(person => person.id === id)?.name ?? "Former member";
+  const effectiveDate = requestDate(mess.cutoff);
+  const [lookupDate, setLookupDate] = useState("");
+  const requestDay = lookupDate || effectiveDate;
+  const requestRows = active.map(member => {
+    const rows = mess.requests.filter(row => row.member === member.id && row.date <= requestDay).sort((a, b) => b.date.localeCompare(a.date));
+    const last = rows[0];
+    return { member, request: last && (last.date === requestDay || last.auto) ? last : undefined };
+  });
+  const ownRequest = mess.requests.filter(row => row.member === actorId && row.date <= effectiveDate).sort((a, b) => b.date.localeCompare(a.date))[0];
+
+  async function load() {
+    const response = await fetch("/api/mess", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    setData(result);
+  }
+  useEffect(() => { void load().catch(error => setNotice(error.message)); }, []);
+  useEffect(() => {
+    if (!modal) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setModal(""); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modal]);
+
+  function go(key: string) {
+    setView(key);
+    setDrawer(false);
+    setFilter("all");
+    setNotice("");
+  }
+
+  function open(name: string) {
+    setNotice("");
+    setModal(isDemo && !["Sign in", "Create account", "Help"].includes(name) ? "Sign in" : name);
+  }
+
+  function entryForm(type: Kind, item?: Entry) {
+    setKind(type);
+    setEdit(item);
+    open("Record entry");
+  }
+
+  async function mutate(path: string, body: object) {
+    setPending(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      await load();
+      setModal("");
+      setNotice("Changes saved.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save changes.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>, build: (form: FormData) => object, path = "mess") {
+    event.preventDefault();
+    void mutate(path, build(new FormData(event.currentTarget)));
+  }
+
+  async function download(period: Period) {
+    try {
+      const { jsPDF } = await import("jspdf");
+      const pdf = new jsPDF();
+      const safe = (value: string) => value.replace(/[^\x20-\x7e]/g, "?");
+      const totals = summaries(period);
+      let y = 20;
+      const line = (value: string) => {
+        const wrapped: string[] = pdf.splitTextToSize(safe(value), 175);
+        for (const row of wrapped) {
+          if (y > 275) { pdf.addPage(); y = 20; }
+          pdf.text(row, 17, y);
+          y += 7;
+        }
+      };
+      pdf.setFontSize(19);
+      line("MealMeter | " + mess.name);
+      pdf.setFontSize(11);
+      line(period.name + " | " + period.start + " to " + (period.end ?? today()));
+      line("Meals: " + fmt(totals.meals) + " | Meal rate: " + fmt(totals.rate / 100));
+      line("Deposits: " + fmt(totals.deposit / 100) + " | Balance: " + fmt(totals.balance / 100));
+      y += 4;
+      for (const [id, person] of Object.entries(totals.people)) line(memberName(id) + " | Meals " + fmt(person.meals / 100) + " | Deposits " + fmt(person.deposit / 100) + " | Cost " + fmt(person.cost / 100) + " | Balance " + fmt(person.balance / 100));
+      y += 4;
+      for (const row of [...period.entries].sort((a, b) => b.date.localeCompare(a.date))) {
+        const details = row.kind === "meal" ? Object.entries(row.meals).map(([id, units]) => memberName(id) + " " + units.map(unit => fmt(unit / 100)).join("/")).join(", ") : fmt(row.amount / 100) + " " + row.members.map(memberName).join(", ");
+        line(row.date + " | " + kinds[row.kind] + " | " + details + " " + row.note);
+      }
+      pdf.save("mealmeter-" + period.start + ".pdf");
+    } catch { setNotice("Could not generate the PDF."); }
+  }
+
+  function table(rows: Entry[], editable = false) {
+    return <div className="table-wrap"><table><thead><tr><th>Entry</th><th>Date</th><th>Members</th><th>Amount</th>{editable && <th>Actions</th>}</tr></thead><tbody>
+      {rows.map(row => <tr key={row.id}><td><strong>{row.note || kinds[row.kind]}</strong><small>{kinds[row.kind]}</small></td><td>{titleDate(row.date)}</td>
+        <td>{row.kind === "meal" ? Object.entries(row.meals).map(([id, units]) => <small key={id}>{memberName(id)} · {units.map(unit => fmt(unit / 100)).join(" / ")}</small>) : row.members.map(memberName).join(", ") || "—"}</td>
+        <td className="amount">{row.kind === "meal" ? fmt(Object.values(row.meals).flat().reduce((a, b) => a + b, 0) / 100) : money(row.amount)}</td>
+        {editable && <td><button className="text-button" onClick={() => entryForm(row.kind, row)}>Edit</button> <button className="text-button danger" onClick={() => { setEdit(row); open("Remove entry"); }}>Remove</button></td>}</tr>)}
+      {!rows.length && <tr><td colSpan={editable ? 5 : 4} className="empty">No entries in this view yet.</td></tr>}
+    </tbody></table></div>;
+  }
+  const sorted = (period: Period) => [...period.entries].sort((a, b) => b.date.localeCompare(a.date));
+  const isOnboarding = !!data.account && !data.mess;
+  const stats = [
+    { label: "Total deposits", value: money(metrics.deposit), icon: Wallet, note: "Money received", color: "mint" },
+    { label: "Total expenses", value: money(metrics.market + metrics.shared + metrics.individual), icon: ShoppingBag, note: "Market and other costs", color: "sand" },
+    { label: "Meal rate", value: money(metrics.rate), icon: Soup, note: "Average cost per meal", color: "blue" },
+    { label: "Mess balance", value: money(metrics.balance), icon: Activity, note: "Including opening balances", color: "mint" }
+  ];
+
+  return <div className="shell">
+    {drawer && <button className="backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
+    <aside className={"sidebar " + (drawer ? "visible" : "")}>
+      <button className="brand" onClick={() => go("Overview")} aria-label="MealMeter overview"><Image src="/mealmeter-logo.png" alt="MealMeter" width={180} height={60} priority /></button>
+      <div className="workspace"><span className="initial"><Soup size={20} /></span><div><strong>{mess.name}</strong><small>{isDemo ? "Demo workspace" : isOnboarding ? "Get started" : manager ? "Manager workspace" : "Member workspace"}</small></div></div>
+      <nav aria-label="Workspace navigation">{nav.map(({ key, icon: Icon }) => <button key={key} aria-current={view === key ? "page" : undefined} className={view === key ? "selected" : ""} onClick={() => go(key)}><Icon size={19} />{key}</button>)}</nav>
+      <button className="help" onClick={() => open("Help")}><CircleHelp size={18} /> Help & information</button>
+    </aside>
+
+    <div className="main-shell">
+      <header className="topbar">
+        <div className="breadcrumb"><button className="icon-button mobile-menu" onClick={() => setDrawer(true)} aria-label="Open navigation"><Menu size={22} /></button><span>Workspace</span><ChevronRight size={14} /><strong>{view}</strong></div>
+        <div className="top-actions">{isDemo ? <button className="secondary" onClick={() => open("Sign in")}><LogIn size={16} /> Sign in</button> : <button className="avatar" aria-label="Account profile" onClick={() => open("Profile")}>{data.account?.name.slice(0, 2).toUpperCase()}</button>}</div>
+      </header>
+      <main className="content">
+        {notice && !modal && <div role="status" className="notice">{notice}<button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={17} /></button></div>}
+        {isOnboarding ? <section className="panel onboarding"><h1>Set up your workspace</h1><p>Create your own mess or join one with an invitation code.</p><div className="actions"><button className="primary" onClick={() => open("Create mess")}>Create a mess</button><button className="secondary" onClick={() => open("Join mess")}>Join a mess</button></div></section> :
+        <>
+          <div className="page-head"><div><h1>{view === "Overview" ? "Mess overview" : view}</h1><p>{view === "Overview" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + live.name}</p></div>
+            {view === "Overview" && canRecord && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Record entry</button>}
+            {view === "Meals" && <div className="actions"><button className="secondary" onClick={() => open("My meal request")}>My meal request</button>{canRecord && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Add meals</button>}</div>}
+            {view === "Deposits" && canRecord && <button className="primary" onClick={() => entryForm("deposit")}><Plus size={18} /> Add deposit</button>}
+            {view === "Expenses" && canRecord && <button className="primary" onClick={() => entryForm("meal-cost")}><Plus size={18} /> Add expense</button>}
+            {view === "Members" && manager && <button className="primary" onClick={() => open("Add member")}><Plus size={18} /> Add member</button>}
+            {view === "Reports" && manager && <button className="primary" onClick={() => open("Start new period")}><Plus size={18} /> Start new period</button>}
+          </div>
+
+          {view === "Overview" && <>
+            <section className="hero"><div><span className="hero-period"><CalendarDays size={15} /> {live.name}</span><h2>{mess.name}</h2><p>{fmt(metrics.meals)} meals recorded across {active.length} members</p><button className="hero-button" onClick={() => go("Reports")}>View period report <ChevronRight size={16} /></button></div></section>
+            <div className="stats">{stats.map(({ label, value, icon: Icon, note, color }) => <section className="stat" key={label}><span className={"stat-icon " + color}><Icon size={21} /></span><div>{label}</div><strong>{value}</strong><small>{note}</small></section>)}</div>
+            <div className="overview-grid">
+              <section className="panel balances"><div className="section-head"><div><h2>Member balances</h2><p>What each member owes or can carry forward</p></div><button className="text-button" onClick={() => go("Members")}>View members</button></div>
+                {Object.entries(metrics.people).map(([id, person]) => <div className="person" key={id}><span className="initial">{memberName(id).split(" ").slice(0, 2).map(word => word[0]).join("")}</span><div><strong>{memberName(id)}</strong><small>{fmt(person.meals / 100)} meals</small></div><strong className={person.balance < 0 ? "danger" : "positive"}>{money(person.balance)}<small>{person.balance < 0 ? "Owes" : person.balance > 0 ? "Credit" : "Settled"}</small></strong></div>)}
+              </section>
+              <div className="side-panels"><section className="panel"><div className="section-head"><div><h2>My summary</h2><p>{actor?.name}</p></div><span className="stat-icon mint"><ArrowDownLeft size={21} /></span></div>
+                {mine && <dl className="summary"><div><dt>Meals</dt><dd>{fmt(mine.meals / 100)}</dd></div><div><dt>Deposits</dt><dd>{money(mine.deposit)}</dd></div><div><dt>Expenses</dt><dd>{money(mine.cost)}</dd></div><div><dt>Balance</dt><dd>{money(mine.balance)}</dd></div></dl>}
+              </section><section className="panel"><h2>Meal request</h2><p>Set meals by {mess.cutoff} Dhaka time for the same day.</p><div className="actions"><button className="secondary" onClick={() => open("My meal request")}>Set meals</button><button className="text-button" onClick={() => go("Meals")}>View requests</button></div><p>My market date · {actor?.bazar ? titleDate(actor.bazar) : "Unscheduled"}</p>{actor && <button className="text-button" onClick={() => open("My market date")}>Set market date</button>}</section></div>
+            </div>
+          </>}
+
+          {view === "Meals" && <section className="panel"><div className="section-head"><div><h2>Meal requests</h2><p>Daily requests by member</p></div><input aria-label="Request date" type="date" value={requestDay} onChange={event => setLookupDate(event.target.value)} /></div>
+            <div className="table-wrap"><table><thead><tr><th>Member</th>{mealNames.map(name => <th key={name}>{name}</th>)}<th>Status</th></tr></thead><tbody>{requestRows.map(({ member, request }) => <tr key={member.id}><td>{member.name}</td>{mealNames.map((name, index) => <td key={name}>{request ? fmt(request.meals[index] / 100) : "—"}</td>)}<td>{request ? request.auto ? "Auto request" : "Requested" : "Pending"}</td></tr>)}</tbody></table></div>
+            <p className="request-total">{mealNames.map((name, index) => name + " " + fmt(requestRows.reduce((sum, row) => sum + (row.request?.meals[index] ?? 0), 0) / 100)).join(" · ")}</p>
+          </section>}
+
+          {["Meals", "Deposits", "Expenses"].includes(view) && <section className="panel"><h2>{view === "Meals" ? "Meal records" : view === "Deposits" ? "Deposit history" : "Expense history"}</h2>{table(sorted(live).filter(row => view === "Meals" ? row.kind === "meal" : view === "Deposits" ? row.kind === "deposit" : !["meal", "deposit"].includes(row.kind)), !!canRecord)}</section>}
+
+          {view === "Reports" && <section className="panel"><div className="section-head"><div><h2>Period details</h2><p>{report.end ? "Closed · " + titleDate(report.end) : "Active since " + titleDate(report.start)}</p></div><div className="actions"><select aria-label="Select period" value={report.id} onChange={event => setReportId(event.target.value)}>{mess.periods.map(period => <option key={period.id} value={period.id}>{period.name}</option>)}</select>{manager && report === live && <button className="secondary" onClick={() => open("Rename period")}>Rename</button>}<button className="secondary" onClick={() => void download(report)}><Download size={17} /> PDF</button></div></div>
+            <div className="tabs"><button className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>All entries</button>{(Object.keys(kinds) as Kind[]).map(type => <button className={filter === type ? "selected" : ""} key={type} onClick={() => setFilter(type)}>{kinds[type]}</button>)}</div>
+            {table(sorted(report).filter(row => filter === "all" || row.kind === filter), !!canRecord && report === live)}
+            <h2 className="report-balances">Period balances</h2><div className="table-wrap"><table><thead><tr><th>Member</th><th>Opening</th><th>Deposits</th><th>Meal cost</th><th>Individual</th><th>Shared</th><th>Balance</th></tr></thead>
+              <tbody>{Object.entries(summaries(report).people).map(([id, person]) => <tr key={id}><td>{memberName(id)}</td>{[person.opening, person.deposit, person.mealCost, person.individual, person.shared, person.balance].map((value, index) => <td key={index}>{money(value)}</td>)}</tr>)}</tbody></table></div>
+          </section>}
+
+          {view === "Members" && <div className="member-grid">{active.map(member => <section className="panel" key={member.id}><div className="section-head"><div><h2>{member.name}</h2><p>{member.role} {member.email && "· " + member.email}</p></div></div><p>Market date · {member.bazar ? titleDate(member.bazar) : "Unscheduled"}</p>
+            {manager && !isDemo && <><form className="inline-form" onSubmit={event => submit(event, fields => ({ action: "bazar", id: member.id, date: fields.get("date") }))}><input aria-label={"Market date for " + member.name} type="date" name="date" defaultValue={member.bazar} /><button className="secondary" disabled={pending}>Save date</button></form>
+              {data.invites?.[member.id] && <Field name="Invitation code"><input readOnly value={data.invites[member.id]} onFocus={event => event.currentTarget.select()} /></Field>}
+              {member.id !== actorId && <div className="actions"><button className="text-button" disabled={pending} onClick={() => void mutate("mess", { action: "permission", id: member.id, enabled: !member.permissions })}>{member.permissions ? "Revoke entry access" : "Allow entries"}</button><button className="text-button danger" onClick={() => open("Remove member:" + member.id)}>Remove</button></div>}</>}
+          </section>)}</div>}
+
+          {view === "Settings" && <div className="settings-grid">
+            <section className="panel"><h2>Mess settings</h2><form className="form" onSubmit={event => { if (isDemo) { event.preventDefault(); open("Sign in"); } else submit(event, fields => ({ action: "settings", name: fields.get("name"), currency: fields.get("currency"), cutoff: fields.get("cutoff") })); }}><Field name="Mess name"><input name="name" defaultValue={mess.name} required maxLength={100} readOnly={!manager} /></Field><Field name="Currency symbol"><input name="currency" required defaultValue={mess.currency} maxLength={8} readOnly={!manager} /></Field><Field name="Meal request cutoff (Dhaka time)"><input name="cutoff" type="time" defaultValue={mess.cutoff} required readOnly={!manager} /></Field>{manager && <button className="primary" disabled={pending}>Save settings</button>}</form></section>
+            {manager && <section className="panel"><h2>Workspace administration</h2><p>Transfer manager access or delete this mess and its records.</p><div className="actions"><button className="secondary" onClick={() => open("Change manager")}>Change manager</button><button className="secondary danger" onClick={() => open("Delete mess")}>Delete mess</button></div></section>}
+          </div>}
+        </>}
+      </main>
+      <footer>MealMeter <span>·</span> Shared meal accounting</footer>
+    </div>
+
+    {modal && <div className="dialog-overlay" onClick={() => setModal("")}><section role="dialog" aria-modal="true" aria-labelledby="dialog-title" className="dialog" onClick={event => event.stopPropagation()}>
+      <div className="section-head"><h2 id="dialog-title">{modal.startsWith("Remove member:") ? "Remove member" : modal}</h2><button className="icon-button" aria-label="Close dialog" onClick={() => setModal("")}><X size={22} /></button></div>
+      {notice && <p role="status" className="notice">{notice}</p>}
+      {modal === "Help" && <><p>Track deposits, meals and expenses in your mess. The average meal rate comes from market expenses divided by recorded meals.</p><p>Each member’s balance includes opening credit and deposits, minus meal, individual, and shared costs.</p>{isDemo && <button className="primary" onClick={() => open("Create account")}>Create an account</button>}</>}
+      {["Sign in", "Create account"].includes(modal) && <form className="form" onSubmit={event => submit(event, fields => ({ action: modal === "Sign in" ? "login" : "signup", email: fields.get("email"), password: fields.get("password"), name: fields.get("name") ?? undefined }), "account")}>
+        {modal === "Create account" && <Field name="Your name"><input name="name" autoComplete="name" required maxLength={80} /></Field>}
+        <Field name="Email"><input name="email" type="email" autoComplete="email" required /></Field><Field name="Password"><input name="password" type="password" autoComplete={modal === "Sign in" ? "current-password" : "new-password"} minLength={8} maxLength={128} required /></Field>
+        <button className="primary" disabled={pending}>{modal}</button><button type="button" className="text-button" onClick={() => open(modal === "Sign in" ? "Create account" : "Sign in")}>{modal === "Sign in" ? "Create an account" : "Back to sign in"}</button>
+      </form>}
+      {modal === "Profile" && <><form className="form" onSubmit={event => submit(event, fields => ({ action: "profile", name: fields.get("name"), language: fields.get("language") }), "account")}><Field name="Name"><input name="name" defaultValue={data.account?.name} required maxLength={80} /></Field><Field name="Email"><input readOnly value={data.account?.email ?? ""} /></Field><Field name="Preferred language"><select name="language" defaultValue={data.account?.language}><option value="en">English</option><option value="bn">বাংলা</option></select></Field><button className="primary" disabled={pending}>Save profile</button></form><button className="text-button" disabled={pending} onClick={() => { go("Overview"); void mutate("account", { action: "logout" }); }}>Sign out</button></>}
+
+      {["Create mess", "Join mess", "Start new period", "Rename period", "Delete mess"].includes(modal) && <form className="form" onSubmit={event => submit(event, fields => ({
+        action: ({ "Create mess": "create", "Join mess": "join", "Start new period": "period", "Rename period": "rename-period", "Delete mess": "delete" } as Record<string, string>)[modal],
+        name: fields.get("name") ?? undefined, code: fields.get("code") ?? undefined, carry: fields.has("carry")
+      }))}>
+        {modal === "Join mess" ? <Field name="Invitation code"><input name="code" required pattern="[a-f0-9]{40}" /></Field> : <Field name={modal === "Delete mess" ? "Type the mess name to confirm" : modal.endsWith("period") ? "Period name" : "Mess name"}><input name="name" required maxLength={100} defaultValue={modal === "Rename period" ? live.name : undefined} /></Field>}
+        {modal === "Start new period" && <><p>Starting a new period locks the current period’s records.</p><label className="check"><input type="checkbox" name="carry" /> Carry member balances forward</label></>}
+        {modal === "Delete mess" && <p className="danger">This permanently removes the mess and all period records.</p>}
+        <button className={"primary " + (modal === "Delete mess" ? "destructive" : "")} disabled={pending}>{modal}</button>
+      </form>}
+
+      {modal === "Add member" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "member", name: fields.get("name"), email: fields.get("email"), role: fields.get("role") }))}><Field name="Name"><input name="name" required maxLength={100} /></Field><Field name="Email"><input name="email" type="email" required /></Field><Field name="Role"><select name="role"><option value="member">Member</option><option value="manager">Manager</option></select></Field><button className="primary" disabled={pending}>Add member</button></form>}
+      {modal === "Change manager" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "manager", id: fields.get("id") }))}><Field name="New manager"><select name="id" required><option value="">Select a member</option>{active.filter(member => member.id !== actorId && !data.invites?.[member.id]).map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</select></Field><button className="primary" disabled={pending}>Transfer manager access</button></form>}
+      {modal.startsWith("Remove member:") && <><p>Remove access for {memberName(modal.split(":")[1])}? Their existing accounting records stay in the period.</p><button className="primary destructive" disabled={pending} onClick={() => void mutate("mess", { action: "remove-member", id: modal.split(":")[1] })}>Remove member</button></>}
+      {modal === "Remove entry" && edit && <><p>Remove this entry from the active period? Related totals will be recalculated.</p><button className="primary destructive" disabled={pending} onClick={() => void mutate("mess", { action: "remove-entry", id: edit.id })}>Remove entry</button></>}
+      {modal === "My market date" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "bazar", id: actorId, date: fields.get("date") }))}><Field name="Market date"><input name="date" type="date" defaultValue={actor?.bazar} /></Field><button className="primary" disabled={pending}>Save date</button></form>}
+      {modal === "My meal request" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "request", meals: mealNames.map(name => Math.round(Number(fields.get(name)) * 100)), auto: fields.has("auto") }))}><p>Applies from {titleDate(effectiveDate)}.</p><div className="meal-fields">{mealNames.map((name, index) => <Field name={name} key={name}><input name={name} type="number" min="0" max="100" step=".01" defaultValue={ownRequest && (ownRequest.auto || ownRequest.date === effectiveDate) ? ownRequest.meals[index] / 100 : 0} required /></Field>)}</div><label className="check"><input type="checkbox" name="auto" defaultChecked={ownRequest?.auto} /> Repeat this request daily</label><button className="primary" disabled={pending}>Save request</button></form>}
+
+      {modal === "Record entry" && <form className="form" key={kind} onSubmit={event => submit(event, fields => {
+        const chosen = fields.getAll("members").map(String);
+        const meals = kind === "meal" ? Object.fromEntries(chosen.map(id => [id, mealNames.map(name => Math.round(Number(fields.get(id + name)) * 100))])) : {};
+        return { action: "entry", entry: { id: edit?.id, kind, meals, members: kind === "meal" ? [] : chosen, date: fields.get("date"), note: fields.get("note") ?? "", amount: Math.round(Number(fields.get("amount")) * 100), credit: fields.has("credit") } };
+      })}>
+        <Field name="Entry type"><select value={kind} disabled={!!edit} onChange={event => setKind(event.target.value as Kind)}>{(Object.keys(kinds) as Kind[]).map(type => <option key={type} value={type}>{kinds[type]}</option>)}</select></Field>
+        <Field name="Date"><input type="date" name="date" required min={live.start} max={today()} defaultValue={edit?.date ?? today()} /></Field>
+        {kind !== "meal" && <Field name="Amount"><input type="number" required name="amount" min={kind === "deposit" ? -10000000 : .01} max={10000000} step=".01" defaultValue={edit ? edit.amount / 100 : undefined} /></Field>}
+        <Field name="Note"><input name="note" maxLength={500} defaultValue={edit?.note} placeholder={kind === "meal-cost" ? "e.g. Rice, vegetables and fish" : "Optional entry details"} /></Field>
+        {kind === "deposit" || kind === "individual" ? <Field name="Member"><select name="members" defaultValue={edit?.members[0] ?? ""} required><option value="">Select a member</option>{mess.members.filter(member => member.active || edit?.members.includes(member.id)).map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</select></Field> :
+        <fieldset><legend>{kind === "meal-cost" ? "Shoppers" : "Members"}</legend>{mess.members.filter(member => member.active || edit?.members.includes(member.id) || (edit && member.id in edit.meals)).map(member => <div className="member-choice" key={member.id}><label className="check"><input type="checkbox" name="members" value={member.id} defaultChecked={edit ? kind === "meal" ? member.id in edit.meals : edit.members.includes(member.id) : kind !== "meal-cost"} />{member.name}</label>
+          {kind === "meal" && <div className="meal-fields">{mealNames.map((name, index) => <Field name={name} key={name}><input aria-label={member.name + " " + name} type="number" name={member.id + name} min="0" max="100" step=".01" defaultValue={(edit?.meals[member.id]?.[index] ?? 0) / 100} /></Field>)}</div>}</div>)}</fieldset>}
+        {kind === "meal-cost" && <label className="check"><input type="checkbox" name="credit" defaultChecked={edit?.credit} /> Credit the cost to shoppers as deposits</label>}
+        <button className="primary" disabled={pending}>{edit ? "Save entry" : "Add entry"}</button>
+      </form>}
+    </section></div>}
+  </div>;
+}
