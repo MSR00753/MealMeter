@@ -2,14 +2,19 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { Activity, ArrowDownLeft, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, LayoutDashboard, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Users, Wallet, X } from "lucide-react";
+import { Activity, ArrowDownLeft, ArrowLeft, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Users, Wallet, X } from "lucide-react";
 import { kinds, requestDate, splitExpense, summaries, today, type Entry, type Kind, type Mess, type Period } from "../lib/model";
 
 type Data = { account: { name: string; email: string; phone: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string> };
 const nav = [
-  { key: "Overview", icon: LayoutDashboard }, { key: "Meals", icon: Soup }, { key: "Deposits", icon: Wallet },
-  { key: "Expenses", icon: ShoppingBag }, { key: "Reports", icon: History }, { key: "Members", icon: Users }, { key: "Settings", icon: Settings }
-];
+  { key: "Home", icon: House, tone: "violet" }, { key: "Meals", icon: Soup, tone: "coral" }, { key: "Deposits", icon: Wallet, tone: "blue" },
+  { key: "Expenses", icon: ShoppingBag, tone: "sand" }, { key: "Reports", icon: History, tone: "violet" }, { key: "Members", icon: Users, tone: "mint" }, { key: "Settings", icon: Settings, tone: "blue" }
+] as const;
+type View = (typeof nav)[number]["key"];
+
+function viewFromLocation() {
+  return nav.find(page => "#" + page.key.toLowerCase() === window.location.hash)?.key ?? "Home";
+}
 const mealNames = ["Breakfast", "Lunch", "Dinner"];
 const fmt = (value: number) => new Intl.NumberFormat("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 const empty: Data = { account: null, mess: null };
@@ -22,7 +27,8 @@ function Field({ name, children }: { name: string; children: ReactNode }) {
 
 export default function Dashboard() {
   const [data, setData] = useState<Data>(empty);
-  const [view, setView] = useState("Overview");
+  const [view, setView] = useState<View>("Home");
+  const [historyDepth, setHistoryDepth] = useState(0);
   const [drawer, setDrawer] = useState(false);
   const [modal, setModal] = useState("");
   const [notice, setNotice] = useState("");
@@ -64,6 +70,19 @@ export default function Dashboard() {
   }
   useEffect(() => { void load().catch(error => setNotice(error.message)); }, []);
   useEffect(() => {
+    function restore() {
+      setView(viewFromLocation());
+      setHistoryDepth(window.history.state?.mealMeterDepth ?? 0);
+      setDrawer(false);
+      setModal("");
+      setFilter("all");
+      setNotice("");
+    }
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+  useEffect(() => {
     if (!modal) return;
     const previous = document.activeElement;
     const element = dialog.current;
@@ -72,11 +91,24 @@ export default function Dashboard() {
     return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, [modal]);
 
-  function go(key: string) {
+  function go(key: View, replace = false) {
+    if (key !== view) {
+      const depth = replace ? 0 : historyDepth + 1;
+      const url = new URL(window.location.href);
+      url.hash = key === "Home" ? "" : key.toLowerCase();
+      window.history[replace ? "replaceState" : "pushState"]({ ...window.history.state, mealMeterDepth: depth }, "", url);
+      setHistoryDepth(depth);
+      window.scrollTo(0, 0);
+    }
     setView(key);
     setDrawer(false);
     setFilter("all");
     setNotice("");
+  }
+
+  function goBack() {
+    if (historyDepth > 0) window.history.back();
+    else go("Home", true);
   }
 
   function open(name: string) {
@@ -196,10 +228,10 @@ export default function Dashboard() {
   const sorted = (period: Period) => [...period.entries].sort((a, b) => b.date.localeCompare(a.date));
   const isOnboarding = !!data.account && !data.mess;
   const stats = [
-    { label: "Total deposits", value: money(metrics.deposit), icon: Wallet, note: "Money received", color: "mint" },
+    { label: "Total deposits", value: money(metrics.deposit), icon: Wallet, note: "Money received", color: "blue" },
     { label: "Total expenses", value: money(metrics.market + metrics.shared + metrics.individual), icon: ShoppingBag, note: "Market and other costs", color: "sand" },
-    { label: "Meal rate", value: money(metrics.rate), icon: Soup, note: "Average cost per meal", color: "blue" },
-    { label: "Mess balance", value: money(metrics.balance), icon: Activity, note: "Including opening balances", color: "mint" }
+    { label: "Meal rate", value: money(metrics.rate), icon: Soup, note: "Average cost per meal", color: "coral" },
+    { label: "Mess balance", value: money(metrics.balance), icon: Activity, note: "Including opening balances", color: "violet" }
   ];
 
   return <>
@@ -214,26 +246,30 @@ export default function Dashboard() {
           <button className="secondary" onClick={() => open("Create account")}>Create an account</button>
         </div>
       </section>
-    </main> : <div className="shell">
+    </main> : <div className="shell" data-view={view.toLowerCase()}>
     {drawer && <button className="backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <aside className={"sidebar " + (drawer ? "visible" : "")}>
-      <button className="brand" onClick={() => go("Overview")} aria-label="MealMeter overview"><Image src="/mealmeter-logo.png" alt="MealMeter" width={180} height={60} priority /></button>
+      <button className="brand" onClick={() => go("Home")} aria-label="MealMeter Home"><Image src="/mealmeter-logo.png" alt="MealMeter" width={180} height={60} priority /></button>
       <div className="workspace"><span className="initial"><Soup size={20} /></span><div><strong>{mess.name}</strong><small>{isOnboarding ? "Get started" : manager ? "Manager workspace" : "Member workspace"}</small></div></div>
-      {!isOnboarding && <nav aria-label="Workspace navigation">{nav.map(({ key, icon: Icon }) => <button key={key} aria-current={view === key ? "page" : undefined} className={view === key ? "selected" : ""} onClick={() => go(key)}><Icon size={19} />{key}</button>)}</nav>}
+      {!isOnboarding && <nav aria-label="Workspace navigation">{nav.map(({ key, icon: Icon, tone }) => <button key={key} aria-current={view === key ? "page" : undefined} className={view === key ? "selected" : ""} onClick={() => go(key)}><span className={"nav-icon " + tone}><Icon size={17} aria-hidden="true" /></span>{key}</button>)}</nav>}
       <button className="help" onClick={() => open("Help")}><CircleHelp size={18} /> Help & information</button>
     </aside>
 
     <div className="main-shell">
       <header className="topbar">
-        <div className="breadcrumb"><button className="icon-button mobile-menu" onClick={() => setDrawer(true)} aria-label="Open navigation" aria-expanded={drawer}><Menu size={22} /></button><button className="mobile-brand" onClick={() => go("Overview")} aria-label="MealMeter overview"><Image src="/mealmeter-logo.png" alt="MealMeter" width={155} height={52} priority /></button><span>Workspace</span><ChevronRight size={14} /><strong>{view}</strong></div>
+        <div className="breadcrumb"><button className="icon-button mobile-menu" onClick={() => setDrawer(true)} aria-label="Open navigation" aria-expanded={drawer}><Menu size={22} /></button><button className="mobile-brand" onClick={() => go("Home")} aria-label="MealMeter Home"><Image src="/mealmeter-logo.png" alt="MealMeter" width={155} height={52} priority /></button><span>Workspace</span><ChevronRight size={14} /><strong>{isOnboarding ? "Setup" : view}</strong></div>
         <div className="top-actions"><button className="avatar" aria-label="Account profile" onClick={() => open("Profile")}>{data.account?.name.slice(0, 2).toUpperCase()}</button></div>
       </header>
       <main className="content">
         {notice && !modal && <div role="status" className="notice">{notice}<button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={17} /></button></div>}
         {isOnboarding ? <section className="panel onboarding"><h1>Set up your workspace</h1><p>Create your own mess or join one with an invitation code.</p><div className="actions"><button className="primary" onClick={() => open("Create mess")}>Create a mess</button><button className="secondary" onClick={() => open("Join mess")}>Join a mess</button></div></section> :
         <>
-          <div className="page-head"><div><h1>{view === "Overview" ? "Mess overview" : view}</h1><p>{view === "Overview" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + live.name}</p></div>
-            {view === "Overview" && canRecord && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Record entry</button>}
+          {(view !== "Home" || historyDepth > 0) && <div className="page-navigation" role="navigation" aria-label="Page shortcuts">
+            <button className="secondary" onClick={goBack}><ArrowLeft size={17} aria-hidden="true" /> Back</button>
+            {view !== "Home" && <button className="secondary" onClick={() => go("Home")}><House size={17} aria-hidden="true" /> Home</button>}
+          </div>}
+          <div className="page-head"><div><h1>{view}</h1><p>{view === "Home" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + live.name}</p></div>
+            {view === "Home" && canRecord && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Record entry</button>}
             {view === "Meals" && <div className="actions"><button className="secondary" onClick={() => open("My meal request")}>My meal request</button>{canRecord && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Add meals</button>}</div>}
             {view === "Deposits" && canRecord && <button className="primary" onClick={() => entryForm("deposit")}><Plus size={18} /> Add deposit</button>}
             {view === "Expenses" && canRecord && <button className="primary" onClick={() => entryForm("meal-cost")}><Plus size={18} /> Add expense</button>}
@@ -241,9 +277,9 @@ export default function Dashboard() {
             {view === "Reports" && manager && <button className="primary" onClick={() => open("Start new period")}><Plus size={18} /> Start new period</button>}
           </div>
 
-          {view === "Overview" && <>
+          {view === "Home" && <>
             <section className="hero"><div><span className="hero-period"><CalendarDays size={15} /> {live.name}</span><h2>{mess.name}</h2><p>{fmt(metrics.meals)} meals recorded across {active.length} members</p><button className="hero-button" onClick={() => { setReportId(live.id); go("Reports"); }}>View current report</button></div></section>
-            <div className="stats">{stats.map(({ label, value, icon: Icon, note, color }) => <section className="stat" key={label}><span className={"stat-icon " + color}><Icon size={21} /></span><div>{label}</div><strong>{value}</strong><small>{note}</small></section>)}</div>
+            <div className="stats">{stats.map(({ label, value, icon: Icon, note, color }) => <section className={"stat stat-" + color} key={label}><span className={"stat-icon " + color}><Icon size={21} /></span><div>{label}</div><strong>{value}</strong><small>{note}</small></section>)}</div>
             <div className="overview-grid">
               <section className="panel balances"><div className="section-head"><div><h2>Member balances</h2><p>What each member owes or can carry forward</p></div><button className="text-button" onClick={() => go("Members")}>View members</button></div>
                 {Object.entries(metrics.people).map(([id, person]) => <div className="person" key={id}><span className="initial">{memberName(id).split(" ").slice(0, 2).map(word => word[0]).join("")}</span><div><strong>{memberName(id)}</strong><small>{fmt(person.meals / 100)} meals</small></div><strong className={person.balance < 0 ? "danger" : "positive"}>{money(person.balance)}<small>{person.balance < 0 ? "Owes" : person.balance > 0 ? "Credit" : "Settled"}</small></strong></div>)}
@@ -307,7 +343,7 @@ export default function Dashboard() {
         <button className="primary" disabled={pending}>{pending ? "Please wait…" : modal}</button><button type="button" className="text-button" disabled={pending} onClick={() => open(modal === "Sign in" ? "Create account" : "Sign in")}>{modal === "Sign in" ? "New here? Create an account" : "Already registered? Sign in"}</button>
       </form>}
       {modal === "Profile" && <><form className="form" onSubmit={event => submit(event, fields => ({ action: "profile", name: fields.get("name"), phone: fields.get("phone") }), "account")}><Field name="Name"><input name="name" defaultValue={data.account?.name} required maxLength={80} /></Field><Field name="Email"><input readOnly value={data.account?.email ?? ""} /></Field><Field name="Phone (optional)"><input name="phone" type="tel" autoComplete="tel" defaultValue={data.account?.phone} maxLength={30} /></Field><button className="primary" disabled={pending}>Save profile</button></form>
-        <div className="actions profile-actions"><button className="secondary" onClick={() => open("Change password")}>Change password</button><button className="text-button" disabled={pending} onClick={() => { go("Overview"); void mutate("account", { action: "logout" }); }}>Sign out</button></div></>}
+        <div className="actions profile-actions"><button className="secondary" onClick={() => open("Change password")}>Change password</button><button className="text-button" disabled={pending} onClick={() => { go("Home", true); void mutate("account", { action: "logout" }); }}>Sign out</button></div></>}
       {modal === "Change password" && <form className="form" onSubmit={event => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
