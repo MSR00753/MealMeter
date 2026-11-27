@@ -85,6 +85,10 @@ td small { margin-top:3px; }
 .notice { display:flex; align-items:center; justify-content:space-between; gap:12px; background:#e9f4ee; border:1px solid #c0decc; border-radius:10px; padding:9px 12px; margin:0 0 14px; color:#234a38; }
 .notice button { display:grid; }
 .onboarding { max-width:610px; }
+.guest { min-height:100dvh; display:grid; place-items:center; padding:20px; background:linear-gradient(90deg,#053e2fac,#053e2f58),url("/meal-table.jpg") center/cover; }
+.guest-card { width:min(100%,470px); padding:clamp(22px,6vw,38px); }
+.guest-card img { height:auto; margin:0 0 15px -8px; }
+.guest-card .notice { margin-top:14px; }
 footer { display:flex; gap:7px; padding:10px clamp(17px,3vw,34px) 22px; color:var(--muted); font-size:.83rem; }
 .dialog-overlay,.backdrop { position:fixed; inset:0; background:#112c2490; z-index:5; }
 .dialog-overlay { display:grid; place-items:center; padding:12px; }

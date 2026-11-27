@@ -1,6 +1,6 @@
 ﻿# MealMeter
 
-MealMeter tracks meals, deposits, and shared expenses for a mess. The landing dashboard shows sample records until you sign in. Real workspaces use MongoDB.
+MealMeter tracks meals, deposits, and shared expenses for a mess. Sign in to create or join a workspace and view its records. Workspaces use MongoDB.
 
 ## Run locally
 
