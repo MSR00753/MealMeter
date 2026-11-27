@@ -1,5 +1,7 @@
 ﻿# MealMeter
 
+**Live website** · [Open MealMeter](https://meal-meter-five.vercel.app/)
+
 MealMeter tracks meals, deposits, and shared expenses for a mess. Sign in to create or join a workspace and view its records. Workspaces use MongoDB.
 
 ## Run locally
