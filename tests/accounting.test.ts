@@ -14,6 +14,7 @@ test("fractional meals and remainder cents allocate exactly once", () => {
     { ...base, id: "refund", kind: "deposit", amount: -501, members: ["b"] }
   ]));
   assert.equal(result.meals, 3.25);
+  assert.equal(result.rate, 10001 / 3.25);
   assert.equal(result.deposit, 9500);
   assert.equal(result.cost, 10932);
   assert.equal(result.balance, -1317);

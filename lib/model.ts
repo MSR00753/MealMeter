@@ -26,10 +26,11 @@ export function summaries(period: Period) {
     }
   }
   const mealUnits = Object.values(people).reduce((sum, person) => sum + person.meals, 0);
-  const rate = mealUnits ? market / mealUnits : 0;
+  const meals = mealUnits / 100;
+  const rate = meals ? market / meals : 0;
   if (mealUnits > 0) {
     const allocations = Object.entries(people).filter(([, person]) => person.meals > 0).map(([id, person]) => {
-      const exact = rate * person.meals;
+      const exact = market * (person.meals / mealUnits);
       return { id, whole: Math.floor(exact), remainder: exact - Math.floor(exact) };
     }).sort((a, b) => b.remainder - a.remainder || a.id.localeCompare(b.id));
     const remaining = market - allocations.reduce((sum, item) => sum + item.whole, 0);
@@ -40,7 +41,7 @@ export function summaries(period: Period) {
     person.balance = person.opening + person.deposit - person.cost;
   }
   const total = Object.values(people).reduce((a, p) => ({ deposit: a.deposit + p.deposit, cost: a.cost + p.cost, balance: a.balance + p.balance, shared: a.shared + p.shared, individual: a.individual + p.individual }), { deposit: 0, cost: 0, balance: 0, shared: 0, individual: 0 });
-  return { people, market, rate, meals: mealUnits / 100, ...total, balance: total.balance - (mealUnits ? 0 : market) };
+  return { people, market, rate, meals, ...total, balance: total.balance - (mealUnits ? 0 : market) };
 }
 
 export function today() {
