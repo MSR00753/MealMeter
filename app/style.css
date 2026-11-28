@@ -33,7 +33,7 @@ nav button,.help { display:flex; align-items:center; gap:10px; text-align:left; 
 nav .selected,.tabs .selected { background:var(--page-tint); color:var(--page-accent); font-weight:700; }
 nav button:hover,.help:hover { background:#eae5f5; }
 .help { margin-top:auto; }
-.topbar { min-height:69px; padding:12px clamp(17px,3vw,34px); background:linear-gradient(110deg,#fff 32%,#f0e9ff 77%,#e6f4ff); display:flex; align-items:center; justify-content:space-between; gap:14px; border-bottom:1px solid var(--line); }
+.topbar { position:sticky; top:0; z-index:3; min-height:69px; padding:12px clamp(17px,3vw,34px); background:linear-gradient(110deg,#fff 32%,#f0e9ff 77%,#e6f4ff); display:flex; align-items:center; justify-content:space-between; gap:14px; border-bottom:1px solid var(--line); }
 .top-shortcuts { display:flex; justify-content:center; flex-wrap:wrap; gap:5px; }
 .top-shortcuts button { gap:6px; min-height:36px; white-space:nowrap; padding:5px 8px; }
 .profile-shortcut { display:flex; align-items:center; gap:8px; text-align:right; font-size:.85rem; font-weight:650; }
