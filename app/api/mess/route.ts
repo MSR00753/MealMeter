@@ -3,7 +3,7 @@ import { z } from "zod";
 import { summaries, requestDate, today, type Entry, type Mess } from "../../../lib/model";
 import { accounts, database, session } from "../../../lib/server";
 
-type Stored = Omit<Mess, "id"> & { _id: string; accountIds: string[]; links: Record<string, string>; invites: Record<string, string> };
+type Stored = Omit<Mess, "id"> & { _id: string; accountIds: string[]; links: Record<string, string>; invites: Record<string, string>; managerId?: string };
 const collection = () => database().collection<Stored>("messes");
 const label = z.string().trim().min(1).max(100);
 const id = z.uuid();
@@ -23,24 +23,26 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("period"), name: label, carry: z.boolean() }),
   z.object({ action: z.literal("rename-period"), name: label }),
   z.object({ action: z.literal("remove-period"), id }),
-  z.object({ action: z.literal("member"), name: label, email: z.email().max(254).transform(v => v.toLowerCase()), role: z.enum(["manager", "member"]) }),
+  z.object({ action: z.literal("member"), name: label, email: z.email().max(254).transform(v => v.toLowerCase()), role: z.enum(["manager", "member"]).optional() }),
   z.object({ action: z.literal("remove-member"), id }),
-  z.object({ action: z.literal("permission"), id, enabled: z.boolean() }),
   z.object({ action: z.literal("bazar"), id, date: z.union([date, z.literal("")]) }),
   z.object({ action: z.literal("manager"), id }),
   z.object({ action: z.literal("settings"), name: label, currency: z.string().trim().min(1).max(8), cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }),
-  z.object({ action: z.literal("request"), meals: meal, auto: z.boolean() }),
+  z.object({ action: z.literal("request"), member: id.optional(), meals: meal, auto: z.boolean() }),
   z.object({ action: z.literal("delete"), name: label })
 ]);
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 const workspace = (accountId: string) => collection().findOne({ accountIds: accountId });
+function currentManager(mess: Stored) {
+  return mess.managerId ?? mess.members.find(member => member.active && member.role === "manager")?.id;
+}
 function present(mess: Stored, accountId: string) {
-  const { _id, accountIds, links, invites, ...data } = mess;
+  const { _id, accountIds, links, invites, managerId, ...data } = mess;
   const memberId = links[accountId];
-  const actor = data.members.find(member => member.id === memberId);
-  const manager = actor?.role === "manager";
+  const owner = currentManager(mess);
+  const manager = !!memberId && memberId === owner;
   return {
-    mess: { ...data, id: _id, members: data.members.map(member => manager || member.id === memberId ? member : { ...member, email: "" }) },
+    mess: { ...data, id: _id, members: data.members.map(member => ({ ...member, role: member.id === owner ? "manager" : "member", email: manager || member.id === memberId ? member.email : "" })) },
     memberId, invites: manager ? invites : {}
   };
 }
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
       const now = today();
       if (body.start && body.start > now) return fail("Choose today or an earlier date for your first period.");
       await collection().insertOne({
-        _id: randomUUID(), name: body.name, currency: "৳", cutoff: "10:00", version: 0,
+        _id: randomUUID(), managerId: accountId, name: body.name, currency: "৳", cutoff: "10:00", version: 0,
         members: [{ id: accountId, name: account.name, email: account.email, role: "manager", active: true, bazar: "", permissions: false }],
         accountIds: [accountId], links: { [accountId]: accountId }, invites: {}, requests: [],
         periods: [{ id: randomUUID(), name: new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date((body.start ?? now) + "T00:00:00Z")), start: body.start ?? now, entries: [], opening: {}, memberIds: [accountId] }]
@@ -87,9 +89,7 @@ export async function POST(request: Request) {
     if (!mess) return fail("Create or join a mess first.", 404);
     const actor = mess.members.find(member => member.id === mess.links[accountId] && member.active);
     if (!actor) return fail("You do not have access to this mess.", 403);
-    const manager = actor.role === "manager";
-    const canRecord = actor.permissions && ["entry", "remove-entry"].includes(body.action);
-    if (!manager && !canRecord && body.action !== "request" && !(body.action === "bazar" && body.id === actor.id)) return fail("Manager access is required.", 403);
+    if (actor.id !== currentManager(mess)) return fail("Only the mess manager can make changes.", 403);
     const live = mess.periods[0];
     const active = mess.members.filter(member => member.active);
     if (body.action === "entry") {
@@ -125,21 +125,21 @@ export async function POST(request: Request) {
       mess.periods.unshift({ id: randomUUID(), name: body.name, start: today(), memberIds: active.map(member => member.id), opening, entries: [] });
     }
     if (body.action === "member") {
+      if (body.role === "manager") return fail("Add them as a member, then use Change manager after they join.");
       if (active.some(person => person.email === body.email)) return fail("That email is already in this mess.");
       if (active.length >= 100) return fail("This mess already has 100 active members.");
       const memberId = randomUUID();
-      mess.members.push({ id: memberId, name: body.name, email: body.email, active: true, role: body.role, permissions: false, bazar: "" });
+      mess.members.push({ id: memberId, name: body.name, email: body.email, active: true, role: "member", permissions: false, bazar: "" });
       mess.invites[memberId] = randomBytes(20).toString("hex");
       live.memberIds.push(memberId);
     }
-    if (body.action === "manager" || body.action === "remove-member" || body.action === "permission" || body.action === "bazar") {
+    if (body.action === "manager" || body.action === "remove-member" || body.action === "bazar") {
       const target = active.find(person => person.id === body.id);
       if (!target) return fail("That member was not found.");
       if (body.action === "manager" && target.id !== actor.id) {
         if (!Object.values(mess.links).includes(target.id)) return fail("The new manager must accept their invitation first.");
-        actor.role = "member";
-        actor.permissions = false;
-        target.role = "manager";
+        mess.managerId = target.id;
+        for (const member of mess.members) member.role = member.id === target.id ? "manager" : "member";
       }
       if (body.action === "remove-member") {
         if (target.id === actor.id) return fail("Transfer manager access before removing yourself.");
@@ -148,14 +148,15 @@ export async function POST(request: Request) {
         mess.links = Object.fromEntries(Object.entries(mess.links).filter(([, memberId]) => memberId !== target.id));
         mess.accountIds = Object.keys(mess.links);
       }
-      if (body.action === "permission") target.permissions = body.enabled;
       if (body.action === "bazar") target.bazar = body.date;
     }
     if (body.action === "settings") Object.assign(mess, { name: body.name, currency: body.currency, cutoff: body.cutoff });
     if (body.action === "request") {
       const date = requestDate(mess.cutoff);
-      mess.requests = mess.requests.filter(item => item.member !== actor.id || item.date < date);
-      mess.requests.push({ member: actor.id, date, meals: body.meals, auto: body.auto });
+      const member = body.member ?? actor.id;
+      if (!active.some(person => person.id === member)) return fail("Select an active member.");
+      mess.requests = mess.requests.filter(item => item.member !== member || item.date < date);
+      mess.requests.push({ member, date, meals: body.meals, auto: body.auto });
     }
     if (body.action === "delete") {
       if (body.name !== mess.name) return fail("Enter the exact mess name.");
