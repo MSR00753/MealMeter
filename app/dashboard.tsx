@@ -16,6 +16,14 @@ function viewFromLocation() {
   return nav.find(page => "#" + page.key.toLowerCase() === window.location.hash)?.key ?? "Home";
 }
 const mealNames = ["Breakfast", "Lunch", "Dinner"];
+const entryLabels: Record<Kind, string> = {
+  meal: "meals", deposit: "deposit", "meal-cost": "market expense", individual: "individual expense", shared: "shared expense"
+};
+const expenseOptions = [
+  { kind: "meal-cost", description: "Groceries and other food purchases that count toward the meal rate." },
+  { kind: "individual", description: "Charge the full amount to one member." },
+  { kind: "shared", description: "Split the amount among the members you select." }
+] as const;
 const fmt = (value: number) => new Intl.NumberFormat("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 const empty: Data = { account: null, mess: null };
 const emptyMess: Mess = { id: "", version: 0, name: "Your workspace", currency: "৳", cutoff: "10:00", members: [], requests: [], periods: [{ id: "", name: "", start: "", entries: [], opening: {}, memberIds: [] }] };
@@ -271,10 +279,10 @@ export default function Dashboard() {
             {view !== "Home" && <button className="secondary" onClick={() => go("Home")}><House size={17} aria-hidden="true" /> Home</button>}
           </div>}
           <div className="page-head"><div><h1>{view}</h1><p>{view === "Home" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + live.name}</p></div>
-            {view === "Home" && manager && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Record entry</button>}
+            {view === "Home" && manager && <div className="actions" aria-label="Quick actions"><button className="primary" onClick={() => entryForm("meal")}><Soup size={17} aria-hidden="true" /> Add meals</button><button className="secondary" onClick={() => entryForm("deposit")}><Wallet size={17} aria-hidden="true" /> Add deposit</button><button className="secondary" onClick={() => open("Add expense")}><ShoppingBag size={17} aria-hidden="true" /> Add expense</button></div>}
             {view === "Meals" && <div className="actions"><button className="secondary" onClick={() => open("Set meal request")}>{manager ? "Set meal request" : "My meal request"}</button>{manager && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Add meals</button>}</div>}
             {view === "Deposits" && manager && <button className="primary" onClick={() => entryForm("deposit")}><Plus size={18} /> Add deposit</button>}
-            {view === "Expenses" && manager && <button className="primary" onClick={() => entryForm("meal-cost")}><Plus size={18} /> Add expense</button>}
+            {view === "Expenses" && manager && <button className="primary" onClick={() => open("Add expense")}><Plus size={18} /> Add expense</button>}
             {view === "Members" && manager && <button className="primary" onClick={() => open("Add member")}><Plus size={18} /> Add member</button>}
             {view === "Reports" && manager && <button className="primary" onClick={() => open("Start new period")}><Plus size={18} /> Start new period</button>}
           </div>
@@ -335,7 +343,7 @@ export default function Dashboard() {
       event.preventDefault();
       (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
     }}>
-      <div className="section-head"><h2 id="dialog-title">{modal.startsWith("Remove member:") ? "Remove member" : modal === "Set meal request" && !manager ? "My meal request" : modal}</h2><button className="icon-button" aria-label="Close dialog" disabled={pending} onClick={() => setModal("")}><X size={22} /></button></div>
+      <div className="section-head"><h2 id="dialog-title">{modal === "Record entry" ? (edit ? "Edit " : "Add ") + entryLabels[kind] : modal.startsWith("Remove member:") ? "Remove member" : modal === "Set meal request" && !manager ? "My meal request" : modal}</h2><button className="icon-button" aria-label="Close dialog" disabled={pending} onClick={() => setModal("")}><X size={22} /></button></div>
       {notice && <p role="status" className="notice">{notice}</p>}
       {modal === "Help" && <><p>Track deposits, meals and expenses in your mess. The average meal rate comes from market expenses divided by recorded meals.</p><p>Each member’s balance includes opening credit and deposits, minus meal, individual, and shared costs.</p>{signedOut && <button className="primary" onClick={() => open("Create account")}>Create an account</button>}</>}
       {["Sign in", "Create account"].includes(modal) && <form className="form" onSubmit={event => submit(event, fields => ({ action: modal === "Sign in" ? "login" : "signup", email: fields.get("email"), password: fields.get("password"), name: fields.get("name") ?? undefined }), "account")}>
@@ -381,12 +389,13 @@ export default function Dashboard() {
       {modal === "My market date" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "bazar", id: actorId, date: fields.get("date") }))}><Field name="Market date"><input name="date" type="date" defaultValue={actor?.bazar} /></Field><button className="primary" disabled={pending}>Save date</button></form>}
       {modal === "Set meal request" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "request", member: requestMemberId, meals: mealNames.map(name => Math.round(Number(fields.get(name)) * 100)), auto: fields.has("auto") }))}>{manager && <Field name="Member"><select value={requestMemberId} onChange={event => setRequestMember(event.target.value)}>{active.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</select></Field>}<p>Applies from {titleDate(effectiveDate)}.</p><div className="meal-fields" key={requestMemberId}>{mealNames.map((name, index) => <Field name={name} key={name}><input name={name} type="number" min="0" max="100" step=".01" defaultValue={ownRequest && (ownRequest.auto || ownRequest.date === effectiveDate) ? ownRequest.meals[index] / 100 : 0} required /></Field>)}</div><label className="check"><input type="checkbox" name="auto" key={requestMemberId} defaultChecked={ownRequest?.auto} /> Repeat this request daily</label><button className="primary" disabled={pending}>Save request</button></form>}
 
+      {modal === "Add expense" && <div className="expense-options">{expenseOptions.map(option => <button className="expense-option" key={option.kind} onClick={() => entryForm(option.kind)}><span><strong>{kinds[option.kind]}</strong><small>{option.description}</small></span><ChevronRight size={19} aria-hidden="true" /></button>)}</div>}
+
       {modal === "Record entry" && <form className="form" key={kind} onSubmit={event => submit(event, fields => {
         const chosen = fields.getAll("members").map(String);
         const meals = kind === "meal" ? Object.fromEntries(chosen.map(id => [id, mealNames.map(name => Math.round(Number(fields.get(id + name)) * 100))])) : {};
         return { action: "entry", entry: { id: edit?.id, kind, meals, members: kind === "meal" ? [] : chosen, date: fields.get("date"), note: fields.get("note") ?? "", amount: Math.round(Number(fields.get("amount")) * 100), credit: fields.has("credit") } };
       })}>
-        <Field name="Entry type"><select value={kind} disabled={!!edit} onChange={event => setKind(event.target.value as Kind)}>{(Object.keys(kinds) as Kind[]).map(type => <option key={type} value={type}>{kinds[type]}</option>)}</select></Field>
         <Field name="Date"><input type="date" name="date" required min={live.start} max={today()} defaultValue={edit?.date ?? mealDraft?.date ?? today()} /></Field>
         {kind !== "meal" && <Field name="Amount"><input type="number" required name="amount" min={kind === "deposit" ? -10000000 : .01} max={10000000} step=".01" defaultValue={edit ? edit.amount / 100 : undefined} /></Field>}
         <Field name="Note"><input name="note" maxLength={500} defaultValue={edit?.note} placeholder={kind === "meal-cost" ? "e.g. Rice, vegetables and fish" : "Optional entry details"} /></Field>
@@ -394,7 +403,7 @@ export default function Dashboard() {
         <fieldset><legend>{kind === "meal-cost" ? "Shoppers" : "Members"}</legend>{mess.members.filter(member => member.active || edit?.members.includes(member.id) || (edit && member.id in edit.meals)).map(member => <div className="member-choice" key={member.id}><label className="check"><input type="checkbox" name="members" value={member.id} defaultChecked={edit ? kind === "meal" ? member.id in edit.meals : edit.members.includes(member.id) : kind === "meal" && mealDraft ? member.id in mealDraft.meals : kind !== "meal-cost"} />{member.name}</label>
           {kind === "meal" && <div className="meal-fields">{mealNames.map((name, index) => <Field name={name} key={name}><input aria-label={member.name + " " + name} type="number" name={member.id + name} min="0" max="100" step=".01" defaultValue={(edit?.meals[member.id]?.[index] ?? mealDraft?.meals[member.id]?.[index] ?? 0) / 100} /></Field>)}</div>}</div>)}</fieldset>}
         {kind === "meal-cost" && <label className="check"><input type="checkbox" name="credit" defaultChecked={edit?.credit} /> Credit the cost to shoppers as deposits</label>}
-        <button className="primary" disabled={pending}>{edit ? "Save entry" : "Add entry"}</button>
+        <button className="primary" disabled={pending}>{pending ? "Saving…" : (edit ? "Save " : "Add ") + entryLabels[kind]}</button>
       </form>}
     </section></div>}
   </>;

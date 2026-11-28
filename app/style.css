@@ -122,6 +122,11 @@ footer img { object-fit:contain; }
 .dialog > .primary,.dialog > .text-button { margin-top:12px; }
 .profile-actions { margin-top:14px; }
 .form { display:grid; gap:12px; margin-top:12px; }
+.expense-options { display:grid; gap:9px; }
+.expense-option { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; text-align:left; border:1px solid var(--line); border-radius:10px; color:var(--ink); }
+.expense-option:hover,.expense-option:focus-visible { background:#f4efff; border-color:#d3c2ed; }
+.expense-option small { margin-top:2px; }
+.expense-option > svg { flex:none; color:#6443aa; }
 .field { display:grid; gap:5px; min-width:0; margin-top:4px; }
 .field span,legend { font-size:.88rem; font-weight:650; }
 input:not([type=checkbox]),select { min-height:39px; border:1px solid #ccdcd3; border-radius:8px; color:var(--ink); background:white; padding:7px 9px; min-width:0; }
