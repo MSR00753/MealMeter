@@ -2,18 +2,19 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { Activity, ArrowDownLeft, ArrowLeft, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Users, Wallet, X } from "lucide-react";
+import { Activity, ArrowDownLeft, ArrowLeft, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Trash2, UserCog, Users, Wallet, X } from "lucide-react";
 import { kinds, requestDate, splitExpense, summaries, today, type Entry, type Kind, type Mess, type Period } from "../lib/model";
 
 type Data = { account: { name: string; email: string; phone: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string> };
 const nav = [
   { key: "Home", icon: House, tone: "violet" }, { key: "Meals", icon: Soup, tone: "coral" }, { key: "Deposits", icon: Wallet, tone: "blue" },
-  { key: "Expenses", icon: ShoppingBag, tone: "sand" }, { key: "Reports", icon: History, tone: "violet" }, { key: "Members", icon: Users, tone: "mint" }, { key: "Settings", icon: Settings, tone: "blue" }
+  { key: "Expenses", icon: ShoppingBag, tone: "sand" }, { key: "Reports", icon: CalendarDays, tone: "violet", label: "Active Month Details" },
+  { key: "All Months", icon: History, tone: "violet", label: "All Month Details" }, { key: "Members", icon: Users, tone: "mint", label: "Mess Members" }, { key: "Settings", icon: Settings, tone: "blue", label: "Mess Settings" }
 ] as const;
 type View = (typeof nav)[number]["key"];
 
 function viewFromLocation() {
-  return nav.find(page => "#" + page.key.toLowerCase() === window.location.hash)?.key ?? "Home";
+  return nav.find(page => "#" + page.key.toLowerCase().replaceAll(" ", "-") === window.location.hash)?.key ?? "Home";
 }
 const mealNames = ["Breakfast", "Lunch", "Dinner"];
 const entryLabels: Record<Kind, string> = {
@@ -104,7 +105,7 @@ export default function Dashboard() {
     if (key !== view) {
       const depth = replace ? 0 : historyDepth + 1;
       const url = new URL(window.location.href);
-      url.hash = key === "Home" ? "" : key.toLowerCase();
+      url.hash = key === "Home" ? "" : key.toLowerCase().replaceAll(" ", "-");
       window.history[replace ? "replaceState" : "pushState"]({ ...window.history.state, mealMeterDepth: depth }, "", url);
       setHistoryDepth(depth);
       window.scrollTo(0, 0);
@@ -121,6 +122,7 @@ export default function Dashboard() {
   }
 
   function open(name: string) {
+    setDrawer(false);
     if (name === "Set meal request") setRequestMember("");
     setNotice("");
     setModal(signedOut && !["Sign in", "Create account", "Help"].includes(name) ? "Sign in" : name);
@@ -261,14 +263,30 @@ export default function Dashboard() {
     <aside className={"sidebar " + (drawer ? "visible" : "")}>
       <button className="brand" onClick={() => go("Home")} aria-label="MealMeter Home"><Image src="/mealmeter-logo.png" alt="MealMeter" width={180} height={60} priority /></button>
       <div className="workspace"><span className="initial"><Soup size={20} /></span><div><strong>{mess.name}</strong><small>{isOnboarding ? "Get started" : manager ? "Manager workspace" : "Member workspace"}</small></div></div>
-      {!isOnboarding && <nav aria-label="Workspace navigation">{nav.map(({ key, icon: Icon, tone }) => <button key={key} aria-current={view === key ? "page" : undefined} className={view === key ? "selected" : ""} onClick={() => go(key)}><span className={"nav-icon " + tone}><Icon size={17} aria-hidden="true" /></span>{key}</button>)}</nav>}
+      {!isOnboarding && <nav className="workspace-nav" aria-label="Workspace navigation">
+        {nav.map(page => <button key={page.key} aria-current={view === page.key ? "page" : undefined} className={view === page.key ? "selected" : ""} onClick={() => { if (page.key === "Reports") setReportId(live.id); go(page.key); }}><span className={"nav-icon " + page.tone}><page.icon size={17} aria-hidden="true" /></span>{"label" in page ? page.label : page.key}</button>)}
+        {manager && <div className="nav-manager">
+          <button onClick={() => entryForm("deposit")}><span className="nav-icon blue"><Wallet size={17} aria-hidden="true" /></span>Add Deposit</button>
+          <button onClick={() => entryForm("meal")}><span className="nav-icon coral"><Soup size={17} aria-hidden="true" /></span>Add Meal</button>
+          <button onClick={() => open("Add expense")}><span className="nav-icon sand"><ShoppingBag size={17} aria-hidden="true" /></span>Add Cost</button>
+          <button onClick={() => open("Start new period")}><span className="nav-icon violet"><Plus size={17} aria-hidden="true" /></span>Start New Month</button>
+          <button onClick={() => open("Change manager")}><span className="nav-icon mint"><UserCog size={17} aria-hidden="true" /></span>Change Manager</button>
+          <button className="danger" onClick={() => open("Delete mess")}><span className="nav-icon coral"><Trash2 size={17} aria-hidden="true" /></span>Delete Mess</button>
+        </div>}
+      </nav>}
       <button className="help" onClick={() => open("Help")}><CircleHelp size={18} /> Help & information</button>
     </aside>
 
     <div className="main-shell">
       <header className="topbar">
         <div className="breadcrumb"><button className="icon-button mobile-menu" onClick={() => setDrawer(true)} aria-label="Open navigation" aria-expanded={drawer}><Menu size={22} /></button><button className="mobile-brand" onClick={() => go("Home")} aria-label="MealMeter Home"><Image src="/mealmeter-logo.png" alt="MealMeter" width={155} height={52} priority /></button><span>Workspace</span><ChevronRight size={14} /><strong>{isOnboarding ? "Setup" : view}</strong></div>
-        <div className="top-actions"><button className="avatar" aria-label="Account profile" onClick={() => open("Profile")}>{data.account?.name.slice(0, 2).toUpperCase()}</button></div>
+        {!isOnboarding && <nav className="top-shortcuts" aria-label="Top shortcuts">
+          <button className={view === "Home" ? "selected" : ""} aria-current={view === "Home" ? "page" : undefined} onClick={() => go("Home")}><House size={18} aria-hidden="true" /> Home</button>
+          <button className={view === "Meals" ? "selected" : ""} aria-current={view === "Meals" ? "page" : undefined} onClick={() => go("Meals")}><Soup size={18} aria-hidden="true" /> Meals</button>
+          <button className={view === "Reports" || view === "All Months" ? "selected" : ""} onClick={() => go("All Months")}><History size={18} aria-hidden="true" /> Reports</button>
+          <button onClick={() => open("Help")}><CircleHelp size={18} aria-hidden="true" /> Help</button>
+        </nav>}
+        <div className="top-actions"><button className="profile-shortcut" aria-label="Account profile" onClick={() => open("Profile")}><span>{data.account?.name}</span><span className="avatar">{data.account?.name.slice(0, 2).toUpperCase()}</span></button></div>
       </header>
       <main className="content">
         {notice && !modal && <div role="status" className="notice">{notice}<button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={17} /></button></div>}
@@ -278,13 +296,13 @@ export default function Dashboard() {
             <button className="secondary" onClick={goBack}><ArrowLeft size={17} aria-hidden="true" /> Back</button>
             {view !== "Home" && <button className="secondary" onClick={() => go("Home")}><House size={17} aria-hidden="true" /> Home</button>}
           </div>}
-          <div className="page-head"><div><h1>{view}</h1><p>{view === "Home" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + live.name}</p></div>
+          <div className="page-head"><div><h1>{view === "Reports" ? report.end ? report.name : "Active Month Details" : view === "All Months" ? "All Month Details" : view}</h1><p>{view === "Home" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + (view === "Reports" ? report.name : live.name)}</p></div>
             {view === "Home" && manager && <div className="actions" aria-label="Quick actions"><button className="primary" onClick={() => entryForm("meal")}><Soup size={17} aria-hidden="true" /> Add meals</button><button className="secondary" onClick={() => entryForm("deposit")}><Wallet size={17} aria-hidden="true" /> Add deposit</button><button className="secondary" onClick={() => open("Add expense")}><ShoppingBag size={17} aria-hidden="true" /> Add expense</button></div>}
             {view === "Meals" && <div className="actions"><button className="secondary" onClick={() => open("Set meal request")}>{manager ? "Set meal request" : "My meal request"}</button>{manager && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Add meals</button>}</div>}
             {view === "Deposits" && manager && <button className="primary" onClick={() => entryForm("deposit")}><Plus size={18} /> Add deposit</button>}
             {view === "Expenses" && manager && <button className="primary" onClick={() => open("Add expense")}><Plus size={18} /> Add expense</button>}
             {view === "Members" && manager && <button className="primary" onClick={() => open("Add member")}><Plus size={18} /> Add member</button>}
-            {view === "Reports" && manager && <button className="primary" onClick={() => open("Start new period")}><Plus size={18} /> Start new period</button>}
+            {(view === "Reports" || view === "All Months") && manager && <button className="primary" onClick={() => open("Start new period")}><Plus size={18} /> Start new month</button>}
           </div>
 
           {view === "Home" && <>
@@ -309,6 +327,7 @@ export default function Dashboard() {
 
           {["Meals", "Deposits", "Expenses"].includes(view) && <section className="panel"><h2>{view === "Meals" ? "Meal records" : view === "Deposits" ? "Deposit history" : "Expense history"}</h2>{table(sorted(live).filter(row => view === "Meals" ? row.kind === "meal" : view === "Deposits" ? row.kind === "deposit" : !["meal", "deposit"].includes(row.kind)), manager)}</section>}
 
+          {view === "All Months" && <section className="panel month-list"><h2>Accounting periods</h2>{mess.periods.map(period => <button className="expense-option month-option" key={period.id} onClick={() => { setReportId(period.id); go("Reports"); }}><span className="nav-icon violet"><CalendarDays size={17} aria-hidden="true" /></span><span><strong>{period.name}</strong><small>{titleDate(period.start)}{period.end ? " – " + titleDate(period.end) : " · Active"}</small></span><ChevronRight size={19} aria-hidden="true" /></button>)}</section>}
           {view === "Reports" && <section className="panel"><div className="section-head"><div><h2>Period details</h2><p>{report.end ? "Closed · " + titleDate(report.end) : "Active since " + titleDate(report.start)}</p></div><div className="actions"><select aria-label="Select period" value={report.id} onChange={event => setReportId(event.target.value)}>{mess.periods.map(period => <option key={period.id} value={period.id}>{period.name}</option>)}</select>{manager && report === live && <button className="secondary" onClick={() => open("Rename period")}>Rename</button>}<button className="secondary" onClick={() => void download(report)}><Download size={17} /> PDF</button></div></div>
             {manager && mess.periods.indexOf(report) >= 2 && <button className="text-button danger" onClick={() => open("Remove archived period")}>Remove archived period</button>}
             <div className="tabs"><button aria-pressed={filter === "all"} className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>All entries</button>{(Object.keys(kinds) as Kind[]).map(type => <button aria-pressed={filter === type} className={filter === type ? "selected" : ""} key={type} onClick={() => setFilter(type)}>{kinds[type]}</button>)}</div>
