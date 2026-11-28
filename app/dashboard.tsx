@@ -54,7 +54,7 @@ export default function Dashboard() {
   const effectiveDate = requestDate(mess.cutoff);
   const [lookupDate, setLookupDate] = useState("");
   const [requestMember, setRequestMember] = useState("");
-  const requestMemberId = requestMember || actorId;
+  const requestMemberId = manager ? requestMember || actorId : actorId;
   const requestDay = lookupDate || effectiveDate;
   const requestRows = active.map(member => {
     const rows = mess.requests.filter(row => row.member === member.id && row.date <= requestDay).sort((a, b) => b.date.localeCompare(a.date));
@@ -252,7 +252,7 @@ export default function Dashboard() {
     {drawer && <button className="backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <aside className={"sidebar " + (drawer ? "visible" : "")}>
       <button className="brand" onClick={() => go("Home")} aria-label="MealMeter Home"><Image src="/mealmeter-logo.png" alt="MealMeter" width={180} height={60} priority /></button>
-      <div className="workspace"><span className="initial"><Soup size={20} /></span><div><strong>{mess.name}</strong><small>{isOnboarding ? "Get started" : manager ? "Manager workspace" : "Member workspace · View only"}</small></div></div>
+      <div className="workspace"><span className="initial"><Soup size={20} /></span><div><strong>{mess.name}</strong><small>{isOnboarding ? "Get started" : manager ? "Manager workspace" : "Member workspace"}</small></div></div>
       {!isOnboarding && <nav aria-label="Workspace navigation">{nav.map(({ key, icon: Icon, tone }) => <button key={key} aria-current={view === key ? "page" : undefined} className={view === key ? "selected" : ""} onClick={() => go(key)}><span className={"nav-icon " + tone}><Icon size={17} aria-hidden="true" /></span>{key}</button>)}</nav>}
       <button className="help" onClick={() => open("Help")}><CircleHelp size={18} /> Help & information</button>
     </aside>
@@ -272,7 +272,7 @@ export default function Dashboard() {
           </div>}
           <div className="page-head"><div><h1>{view}</h1><p>{view === "Home" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + live.name}</p></div>
             {view === "Home" && manager && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Record entry</button>}
-            {view === "Meals" && manager && <div className="actions"><button className="secondary" onClick={() => open("Set meal request")}>Set meal request</button><button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Add meals</button></div>}
+            {view === "Meals" && <div className="actions"><button className="secondary" onClick={() => open("Set meal request")}>{manager ? "Set meal request" : "My meal request"}</button>{manager && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Add meals</button>}</div>}
             {view === "Deposits" && manager && <button className="primary" onClick={() => entryForm("deposit")}><Plus size={18} /> Add deposit</button>}
             {view === "Expenses" && manager && <button className="primary" onClick={() => entryForm("meal-cost")}><Plus size={18} /> Add expense</button>}
             {view === "Members" && manager && <button className="primary" onClick={() => open("Add member")}><Plus size={18} /> Add member</button>}
@@ -288,7 +288,7 @@ export default function Dashboard() {
               </section>
               <div className="side-panels"><section className="panel"><div className="section-head"><div><h2>My summary</h2><p>{actor?.name}</p></div><span className="stat-icon mint"><ArrowDownLeft size={21} /></span></div>
                 {mine && <dl className="summary"><div><dt>Meals</dt><dd>{fmt(mine.meals / 100)}</dd></div><div><dt>Deposits</dt><dd>{money(mine.deposit)}</dd></div><div><dt>Expenses</dt><dd>{money(mine.cost)}</dd></div><div><dt>Balance</dt><dd>{money(mine.balance)}</dd></div></dl>}
-              </section><section className="panel"><h2>Meal request</h2><p>Requests entered after {mess.cutoff} Dhaka time apply from the next day.</p><div className="actions">{manager && <button className="secondary" onClick={() => open("Set meal request")}>Set meal request</button>}<button className="text-button" onClick={() => go("Meals")}>View requests</button></div></section>
+              </section><section className="panel"><h2>Meal request</h2><p>Requests entered after {mess.cutoff} Dhaka time apply from the next day.</p><div className="actions"><button className="secondary" onClick={() => open("Set meal request")}>{manager ? "Set meal request" : "My meal request"}</button><button className="text-button" onClick={() => go("Meals")}>View requests</button></div></section>
               <section className="panel market-card"><div className="market-photo"><Image src="/market-produce.jpg" alt="Fresh vegetables and chilies at the market" fill sizes="(max-width: 760px) 90vw, 360px" /></div><div className="market-copy"><h2>My market date</h2><p>{actor?.bazar ? titleDate(actor.bazar) : "Unscheduled"}</p>{manager && <button className="text-button" onClick={() => open("My market date")}>{actor.bazar ? "Change market date" : "Set market date"}</button>}</div></section></div>
             </div>
           </>}
@@ -335,7 +335,7 @@ export default function Dashboard() {
       event.preventDefault();
       (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
     }}>
-      <div className="section-head"><h2 id="dialog-title">{modal.startsWith("Remove member:") ? "Remove member" : modal}</h2><button className="icon-button" aria-label="Close dialog" disabled={pending} onClick={() => setModal("")}><X size={22} /></button></div>
+      <div className="section-head"><h2 id="dialog-title">{modal.startsWith("Remove member:") ? "Remove member" : modal === "Set meal request" && !manager ? "My meal request" : modal}</h2><button className="icon-button" aria-label="Close dialog" disabled={pending} onClick={() => setModal("")}><X size={22} /></button></div>
       {notice && <p role="status" className="notice">{notice}</p>}
       {modal === "Help" && <><p>Track deposits, meals and expenses in your mess. The average meal rate comes from market expenses divided by recorded meals.</p><p>Each member’s balance includes opening credit and deposits, minus meal, individual, and shared costs.</p>{signedOut && <button className="primary" onClick={() => open("Create account")}>Create an account</button>}</>}
       {["Sign in", "Create account"].includes(modal) && <form className="form" onSubmit={event => submit(event, fields => ({ action: modal === "Sign in" ? "login" : "signup", email: fields.get("email"), password: fields.get("password"), name: fields.get("name") ?? undefined }), "account")}>
@@ -379,7 +379,7 @@ export default function Dashboard() {
       {modal === "Remove archived period" && <><p>Permanently remove {report.name} and its entries? Balances already carried into later periods stay in those periods.</p><button className="primary destructive" disabled={pending} onClick={() => void mutate("mess", { action: "remove-period", id: report.id })}>Remove period</button></>}
       {modal === "Expense breakdown" && edit && <><p>{edit.note || kinds[edit.kind]} · {money(edit.amount)}</p><dl className="summary">{splitExpense(edit.amount, edit.members).map(share => <div key={share.id}><dt>{memberName(share.id)}</dt><dd>{money(share.amount)}</dd></div>)}</dl></>}
       {modal === "My market date" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "bazar", id: actorId, date: fields.get("date") }))}><Field name="Market date"><input name="date" type="date" defaultValue={actor?.bazar} /></Field><button className="primary" disabled={pending}>Save date</button></form>}
-      {modal === "Set meal request" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "request", member: requestMemberId, meals: mealNames.map(name => Math.round(Number(fields.get(name)) * 100)), auto: fields.has("auto") }))}><Field name="Member"><select value={requestMemberId} onChange={event => setRequestMember(event.target.value)}>{active.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</select></Field><p>Applies from {titleDate(effectiveDate)}.</p><div className="meal-fields" key={requestMemberId}>{mealNames.map((name, index) => <Field name={name} key={name}><input name={name} type="number" min="0" max="100" step=".01" defaultValue={ownRequest && (ownRequest.auto || ownRequest.date === effectiveDate) ? ownRequest.meals[index] / 100 : 0} required /></Field>)}</div><label className="check"><input type="checkbox" name="auto" key={requestMemberId} defaultChecked={ownRequest?.auto} /> Repeat this request daily</label><button className="primary" disabled={pending}>Save request</button></form>}
+      {modal === "Set meal request" && <form className="form" onSubmit={event => submit(event, fields => ({ action: "request", member: requestMemberId, meals: mealNames.map(name => Math.round(Number(fields.get(name)) * 100)), auto: fields.has("auto") }))}>{manager && <Field name="Member"><select value={requestMemberId} onChange={event => setRequestMember(event.target.value)}>{active.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</select></Field>}<p>Applies from {titleDate(effectiveDate)}.</p><div className="meal-fields" key={requestMemberId}>{mealNames.map((name, index) => <Field name={name} key={name}><input name={name} type="number" min="0" max="100" step=".01" defaultValue={ownRequest && (ownRequest.auto || ownRequest.date === effectiveDate) ? ownRequest.meals[index] / 100 : 0} required /></Field>)}</div><label className="check"><input type="checkbox" name="auto" key={requestMemberId} defaultChecked={ownRequest?.auto} /> Repeat this request daily</label><button className="primary" disabled={pending}>Save request</button></form>}
 
       {modal === "Record entry" && <form className="form" key={kind} onSubmit={event => submit(event, fields => {
         const chosen = fields.getAll("members").map(String);

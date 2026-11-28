@@ -89,7 +89,9 @@ export async function POST(request: Request) {
     if (!mess) return fail("Create or join a mess first.", 404);
     const actor = mess.members.find(member => member.id === mess.links[accountId] && member.active);
     if (!actor) return fail("You do not have access to this mess.", 403);
-    if (actor.id !== currentManager(mess)) return fail("Only the mess manager can make changes.", 403);
+    const manager = actor.id === currentManager(mess);
+    const ownRequest = body.action === "request" && (body.member ?? actor.id) === actor.id;
+    if (!manager && !ownRequest) return fail("Only the mess manager can make this change.", 403);
     const live = mess.periods[0];
     const active = mess.members.filter(member => member.active);
     if (body.action === "entry") {
