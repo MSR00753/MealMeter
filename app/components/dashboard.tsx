@@ -41,6 +41,13 @@ export default function Dashboard() {
   const [drawer, setDrawer] = useState(false);
   const [modal, setModal] = useState("");
   const [notice, setNotice] = useState("");
+  const [copiedInvite, setCopiedInvite] = useState<{ memberId: string }>();
+
+  useEffect(() => {
+    if (!copiedInvite) return;
+    const timeout = window.setTimeout(() => setCopiedInvite(undefined), 2500);
+    return () => window.clearTimeout(timeout);
+  }, [copiedInvite]);
   const [pending, setPending] = useState(false);
   const [kind, setKind] = useState<Kind>("meal");
   const [filter, setFilter] = useState<Kind | "all">("all");
@@ -150,8 +157,10 @@ export default function Dashboard() {
     try {
       await navigator.clipboard.writeText(value);
       setNotice(label + " copied.");
+      return true;
     } catch {
       setNotice("Select the " + label.toLowerCase() + " and copy it manually.");
+      return false;
     }
   }
 
@@ -339,7 +348,10 @@ export default function Dashboard() {
           {view === "Members" && <div className="member-grid">{active.map(member => <section className="panel" key={member.id}><div className="section-head"><div><h2>{member.name}</h2><p>{member.role} {member.email && "· " + member.email}</p></div></div><p>Market date · {member.bazar ? titleDate(member.bazar) : "Unscheduled"}</p>
             {manager && <><form className="inline-form" onSubmit={event => submit(event, fields => ({ action: "bazar", id: member.id, date: fields.get("date") }))}><input aria-label={"Market date for " + member.name} type="date" name="date" defaultValue={member.bazar} /><button className="secondary" disabled={pending}>Save date</button></form>
               {member.email && <button className="text-button copy-control" onClick={() => void copyText(member.email, "Email")}><Copy size={15} /> Copy email</button>}
-              {data.invites?.[member.id] && <><Field name="Invitation code"><input readOnly value={data.invites[member.id]} onFocus={event => event.currentTarget.select()} /></Field><button className="text-button copy-control" onClick={() => void copyText(data.invites![member.id], "Invitation code")}><Copy size={15} /> Copy invite code</button></>}
+              {data.invites?.[member.id] && <><Field name="Invitation code"><input readOnly value={data.invites[member.id]} onFocus={event => event.currentTarget.select()} /></Field><button className="text-button copy-control" onClick={async () => {
+                const copied = await copyText(data.invites![member.id], "Invitation code");
+                setCopiedInvite(copied ? { memberId: member.id } : undefined);
+              }}><Copy size={15} aria-hidden="true" /> {copiedInvite?.memberId === member.id ? "Copied" : "Copy invite code"}</button></>}
               {member.id !== actorId && <div className="actions"><button className="text-button danger" onClick={() => open("Remove member:" + member.id)}>Remove</button></div>}</>}
           </section>)}</div>}
 
