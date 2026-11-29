@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 :root { color-scheme: light; --ink:#20243c; --muted:#535d76; --line:#e4e6f0; --bg:#f6f5fb; --green:#137753; --dark:#07513a; --mint:#e2f5e9; }
 * { box-sizing:border-box; }
@@ -13,7 +13,7 @@ h2 { font-size:1.1rem; font-weight:700; letter-spacing:-.022em; }
 p,small { color:var(--muted); }
 p { margin-top:.4rem; line-height:1.5; }
 small { display:block; font-size:.8rem; }
-.shell { --page-accent:#6443aa; --page-tint:#eee8ff; min-height:100dvh; display:grid; grid-template-columns:236px minmax(0,1fr); }
+.shell { --page-accent:#6443aa; --page-tint:#eee8ff; min-height:100dvh; display:grid; grid-template-columns:264px minmax(0,1fr); }
 .shell[data-view="meals"] { --page-accent:#a93f42; --page-tint:#fff0ed; }
 .shell[data-view="deposits"],.shell[data-view="settings"] { --page-accent:#2b5caa; --page-tint:#e8f2ff; }
 .shell[data-view="expenses"] { --page-accent:#8b530e; --page-tint:#fff1d9; }
@@ -151,10 +151,10 @@ input[type=checkbox] { width:17px; height:17px; accent-color:var(--green); }
 @keyframes photo-enter { from { transform:scale(1.09); } to { transform:scale(1); } }
 @keyframes panel-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 
-@media (max-width:1050px) { .shell { grid-template-columns:195px minmax(0,1fr); } .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:1050px) { .shell { grid-template-columns:244px minmax(0,1fr); } .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:760px) {
   .shell { display:block; }
-  .sidebar { position:fixed; z-index:6; left:0; width:min(84vw,260px); visibility:hidden; transform:translateX(-100%); pointer-events:none; }
+  .sidebar { position:fixed; z-index:6; left:0; width:min(280px,calc(100vw - 24px)); visibility:hidden; transform:translateX(-100%); pointer-events:none; }
   .sidebar.visible { visibility:visible; transform:none; pointer-events:auto; }
   .backdrop { display:block; width:100%; }
   .mobile-menu { display:inline-grid; }
