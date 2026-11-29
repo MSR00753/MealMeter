@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
 import { Activity, ArrowDownLeft, ArrowLeft, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Trash2, UserCog, Users, Wallet, X } from "lucide-react";
-import { kinds, requestDate, splitExpense, summaries, today, type Entry, type Kind, type Mess, type Period } from "../lib/model";
+import { kinds, requestDate, splitExpense, summaries, today, type Entry, type Kind, type Mess, type Period } from "../../lib/accounting/model";
 
 type Data = { account: { name: string; email: string; phone: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string> };
 const nav = [

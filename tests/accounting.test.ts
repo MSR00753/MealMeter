@@ -1,6 +1,6 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summaries, type Entry, type Period } from "../lib/model.ts";
+import { summaries, type Entry, type Period } from "../lib/accounting/model.ts";
 
 const base = { date: "2026-11-28", note: "", members: [], meals: {}, credit: false };
 const period = (entries: Entry[]): Period => ({ id: "period", name: "November", start: base.date, memberIds: ["a", "b", "c"], opening: { a: -125, b: 240 }, entries });

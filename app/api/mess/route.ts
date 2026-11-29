@@ -1,7 +1,7 @@
-﻿import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { summaries, requestDate, today, type Entry, type Mess } from "../../../lib/model";
-import { accounts, database, session } from "../../../lib/server";
+import { summaries, requestDate, today, type Entry, type Mess } from "../../../lib/accounting/model";
+import { accounts, database, session } from "../../../lib/server/auth-and-db";
 
 type Stored = Omit<Mess, "id"> & { _id: string; accountIds: string[]; links: Record<string, string>; invites: Record<string, string>; managerId?: string };
 const collection = () => database().collection<Stored>("messes");

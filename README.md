@@ -28,3 +28,19 @@ Meals and money are stored as integers in hundredths. Market expenses determine 
 Meal requests use Asia/Dhaka time. A daily auto request remains in effect until the member replaces it.
 
 `npm test` verifies the accounting rules. `npm run typecheck` and `npm run build` check the application.
+
+## Repository structure
+
+| Path | Purpose |
+| --- | --- |
+| `app/page.tsx` and `app/layout.tsx` | Next.js homepage and root layout |
+| `app/components/dashboard.tsx` | Dashboard and interactive workspace UI |
+| `app/styles/global.css` | Global and responsive styles |
+| `app/api/account/` | Account and sign-in API |
+| `app/api/mess/` | Household, period, and entry API |
+| `lib/accounting/model.ts` | Shared types, date handling, and balance calculations |
+| `lib/server/auth-and-db.ts` | Server-side authentication, sessions, and MongoDB access |
+| `public/` | Logo and photos |
+| `tests/` | Accounting tests |
+
+Follow the homepage into the dashboard for UI changes. Start in the accounting model for changes to calculations and in the API routes for changes to saved workflows.
