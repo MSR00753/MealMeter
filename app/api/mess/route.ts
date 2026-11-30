@@ -2,8 +2,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { summaries, requestDate, today, type Entry, type Mess } from "../../../lib/accounting/model";
 import { accounts, database, session } from "../../../lib/server/auth-and-db";
+import type { MessActivity, NotificationFeed } from "../../../lib/accounting/activity";
 
-type Stored = Omit<Mess, "id"> & { _id: string; accountIds: string[]; links: Record<string, string>; invites: Record<string, string>; managerId?: string };
+type Stored = Omit<Mess, "id"> & { _id: string; accountIds: string[]; links: Record<string, string>; invites: Record<string, string>; managerId?: string; activity?: MessActivity[] };
 const collection = () => database().collection<Stored>("messes");
 const label = z.string().trim().min(1).max(100);
 const id = z.uuid();
@@ -29,6 +30,7 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("manager"), id }),
   z.object({ action: z.literal("settings"), name: label, currency: z.string().trim().min(1).max(8), cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }),
   z.object({ action: z.literal("request"), member: id.optional(), meals: meal, auto: z.boolean() }),
+  z.object({ action: z.literal("read-activity"), through: z.number().int().nonnegative() }),
   z.object({ action: z.literal("delete"), name: label })
 ]);
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -37,7 +39,7 @@ function currentManager(mess: Stored) {
   return mess.managerId ?? mess.members.find(member => member.active && member.role === "manager")?.id;
 }
 async function present(mess: Stored, accountId: string) {
-  const { _id, accountIds, links, invites, managerId, ...data } = mess;
+  const { _id, accountIds, links, invites, managerId, activity, ...data } = mess;
   const memberId = links[accountId];
   const owner = currentManager(mess);
   const manager = !!memberId && memberId === owner;
@@ -51,14 +53,41 @@ async function present(mess: Stored, accountId: string) {
     memberId, invites: manager ? invites : {}
   };
 }
-export async function GET() {
+function feed(mess: Stored, readThrough: number): NotificationFeed {
+  const events = mess.activity ?? [];
+  return { events, readThrough, unread: events.filter(event => event.sequence > readThrough).length };
+}
+
+function logEvent(mess: Stored, actor: string, title: string, details: string, category: MessActivity["category"] = "workspace") {
+  return { sequence: mess.version + 1, at: new Date().toISOString(), actor, title, details, category };
+}
+
+function describeEntry(mess: Stored, item: Entry) {
+  const name = (memberId: string) => mess.members.find(member => member.id === memberId)?.name ?? "Former member";
+  const format = (value: number) => (value / 100).toFixed(2);
+  const ids = item.kind === "meal" ? Object.keys(item.meals) : item.members;
+  const people = ids.slice(0, 8).map(memberId => name(memberId) + (item.kind === "meal" ? " (" + item.meals[memberId].map(format).join(" / ") + ")" : ""));
+  if (ids.length > 8) people.push("+" + (ids.length - 8) + " more");
+  return [item.date, item.kind === "meal" ? "Breakfast / lunch / dinner" : mess.currency + format(item.amount), people.join(", "), item.note].filter(Boolean).join(" · ");
+}
+
+const activityLabels: Record<Entry["kind"], string> = { meal: "Meal entry", deposit: "Deposit", "meal-cost": "Market expense", individual: "Individual expense", shared: "Shared expense" };
+export async function GET(request: Request) {
   try {
+    const activityId = new URL(request.url).searchParams.get("activity");
     const accountId = await session();
+    if (activityId && !accountId) return fail("Please sign in.", 401);
     if (!accountId) return Response.json({ account: null, mess: null });
-    const account = await accounts().findOne({ _id: accountId }, { projection: { email: 1, name: 1, phone: 1, avatarVersion: 1 } });
+    if (activityId) {
+      const mess = await collection().findOne({ _id: activityId, accountIds: accountId }, { projection: { activity: 1 } });
+      if (!mess) return fail("You no longer have access to this mess.", 404);
+      const reading = await accounts().findOne({ _id: accountId }, { projection: { ["activityRead." + mess._id]: 1 } });
+      return Response.json(feed(mess, reading?.activityRead?.[mess._id] ?? 0));
+    }
+    const account = await accounts().findOne({ _id: accountId }, { projection: { email: 1, name: 1, phone: 1, avatarVersion: 1, activityRead: 1 } });
     if (!account) return Response.json({ account: null, mess: null });
     const mess = await workspace(accountId);
-    return Response.json({ account: { email: account.email, name: account.name, phone: account.phone ?? "", avatarUrl: account.avatarVersion ? "/api/account/avatar?id=" + accountId + "&v=" + account.avatarVersion : undefined }, ...(mess ? await present(mess, accountId) : { mess: null }) });
+    return Response.json({ account: { email: account.email, name: account.name, phone: account.phone ?? "", avatarUrl: account.avatarVersion ? "/api/account/avatar?id=" + accountId + "&v=" + account.avatarVersion : undefined }, ...(mess ? { ...await present(mess, accountId), notifications: feed(mess, account.activityRead?.[mess._id] ?? 0) } : { mess: null }) });
   } catch {
     return fail("Could not connect to the account or database service.", 503);
   }
@@ -78,8 +107,9 @@ export async function POST(request: Request) {
         const pending = await collection().findOne({ members: { $elemMatch: { email: account.email, active: true } }, $expr: { $in: [body.code, { $map: { input: { $objectToArray: "$invites" }, in: "$$this.v" } }] } });
         const member = pending?.members.find(person => person.active && person.email === account.email && pending.invites[person.id] === body.code);
         if (!pending || !member) return fail("Invitation code or account email does not match.");
-        const updated = await collection().updateOne({ _id: pending._id, ["invites." + member.id]: body.code }, { $set: { ["links." + accountId]: member.id }, $unset: { ["invites." + member.id]: "" }, $addToSet: { accountIds: accountId }, $inc: { version: 1 } });
-        return updated.modifiedCount ? Response.json({ ok: true }) : fail("This invitation is no longer valid.", 409);
+        const joined = logEvent(pending, account.name, "Member joined the mess", account.name);
+        const updated = await collection().updateOne({ _id: pending._id, version: pending.version, ["invites." + member.id]: body.code }, { $set: { ["links." + accountId]: member.id, activity: [joined, ...(pending.activity ?? [])].slice(0, 100) }, $unset: { ["invites." + member.id]: "" }, $addToSet: { accountIds: accountId }, $inc: { version: 1 } });
+        return updated.modifiedCount ? Response.json({ ok: true }) : fail("The invitation or workspace changed. Try again.", 409);
       }
       const now = today();
       if (body.start && body.start > now) return fail("Choose today or an earlier date for your first period.");
@@ -94,11 +124,21 @@ export async function POST(request: Request) {
     if (!mess) return fail("Create or join a mess first.", 404);
     const actor = mess.members.find(member => member.id === mess.links[accountId] && member.active);
     if (!actor) return fail("You do not have access to this mess.", 403);
+    if (body.action === "read-activity") {
+      const through = Math.min(body.through, mess.activity?.[0]?.sequence ?? 0);
+      await accounts().updateOne({ _id: accountId }, { $max: { ["activityRead." + mess._id]: through } });
+      return Response.json({ ok: true });
+    }
     const manager = actor.id === currentManager(mess);
     const ownRequest = body.action === "request" && (body.member ?? actor.id) === actor.id;
     if (!manager && !ownRequest) return fail("Only the mess manager can make this change.", 403);
     const live = mess.periods[0];
     const active = mess.members.filter(member => member.active);
+    const author = (await accounts().findOne({ _id: accountId }, { projection: { name: 1 } }))?.name ?? actor.name;
+    let event: MessActivity | undefined;
+    const log = (title: string, details: string, category?: MessActivity["category"]) => {
+      event = logEvent(mess, author, title, details, category);
+    };
     if (body.action === "entry") {
       const item: Entry = { ...body.entry, id: body.entry.id ?? randomUUID() };
       const previous = live.entries.find(row => row.id === body.entry.id);
@@ -113,15 +153,22 @@ export async function POST(request: Request) {
       if (item.kind !== "meal" && (item.kind === "deposit" ? item.amount === 0 : item.amount <= 0)) return fail("Enter a valid amount.");
       if (item.kind === "meal" && live.entries.some(row => row.id !== item.id && row.kind === "meal" && row.date === item.date && participants.some(member => member in row.meals))) return fail("A meal entry already exists for a selected member on that date.");
       live.entries = previous ? live.entries.map(row => row.id === item.id ? item : row) : [item, ...live.entries];
+      log(activityLabels[item.kind] + (previous ? " updated" : " added"), describeEntry(mess, item), item.kind === "meal" || item.kind === "deposit" ? item.kind : "expense");
     }
     if (body.action === "remove-entry") {
-      if (!live.entries.some(row => row.id === body.id)) return fail("That entry is no longer in the active period.", 404);
+      const removed = live.entries.find(row => row.id === body.id);
+      if (!removed) return fail("That entry is no longer in the active period.", 404);
       live.entries = live.entries.filter(row => row.id !== body.id);
+      log(activityLabels[removed.kind] + " removed", describeEntry(mess, removed), removed.kind === "meal" || removed.kind === "deposit" ? removed.kind : "expense");
     }
-    if (body.action === "rename-period") live.name = body.name;
+    if (body.action === "rename-period") {
+      log("Accounting period renamed", live.name + " → " + body.name);
+      live.name = body.name;
+    }
     if (body.action === "remove-period") {
       const index = mess.periods.findIndex(period => period.id === body.id);
       if (index < 2) return fail("Only archived periods older than the most recent closed period can be removed.");
+      log("Archived period removed", mess.periods[index].name);
       mess.periods.splice(index, 1);
     }
     if (body.action === "period") {
@@ -130,6 +177,7 @@ export async function POST(request: Request) {
       live.end = today();
       const opening = body.carry ? Object.fromEntries(Object.entries(totals.people).map(([key, value]) => [key, value.balance])) : {};
       mess.periods.unshift({ id: randomUUID(), name: body.name, start: today(), memberIds: active.map(member => member.id), opening, entries: [] });
+      log("New accounting period started", body.name + (body.carry ? " · Balances carried forward" : ""));
     }
     if (body.action === "member") {
       if (body.role === "manager") return fail("Add them as a member, then use Change manager after they join.");
@@ -139,6 +187,7 @@ export async function POST(request: Request) {
       mess.members.push({ id: memberId, name: body.name, email: body.email, active: true, role: "member", permissions: false, bazar: "" });
       mess.invites[memberId] = randomBytes(20).toString("hex");
       live.memberIds.push(memberId);
+      log("Member invited", body.name);
     }
     if (body.action === "manager" || body.action === "remove-member" || body.action === "bazar") {
       const target = active.find(person => person.id === body.id);
@@ -147,6 +196,7 @@ export async function POST(request: Request) {
         if (!Object.values(mess.links).includes(target.id)) return fail("The new manager must accept their invitation first.");
         mess.managerId = target.id;
         for (const member of mess.members) member.role = member.id === target.id ? "manager" : "member";
+        log("Mess manager changed", target.name);
       }
       if (body.action === "remove-member") {
         if (target.id === actor.id) return fail("Transfer manager access before removing yourself.");
@@ -154,22 +204,31 @@ export async function POST(request: Request) {
         delete mess.invites[target.id];
         mess.links = Object.fromEntries(Object.entries(mess.links).filter(([, memberId]) => memberId !== target.id));
         mess.accountIds = Object.keys(mess.links);
+        log("Member removed", target.name);
       }
-      if (body.action === "bazar") target.bazar = body.date;
+      if (body.action === "bazar") {
+        target.bazar = body.date;
+        log("Market duty updated", target.name + " · " + (body.date || "Date cleared"));
+      }
     }
-    if (body.action === "settings") Object.assign(mess, { name: body.name, currency: body.currency, cutoff: body.cutoff });
+    if (body.action === "settings") {
+      Object.assign(mess, { name: body.name, currency: body.currency, cutoff: body.cutoff });
+      log("Mess settings updated", body.name + " · Currency " + body.currency + " · Meal cutoff " + body.cutoff);
+    }
     if (body.action === "request") {
       const date = requestDate(mess.cutoff);
       const member = body.member ?? actor.id;
       if (!active.some(person => person.id === member)) return fail("Select an active member.");
       mess.requests = mess.requests.filter(item => item.member !== member || item.date < date);
       mess.requests.push({ member, date, meals: body.meals, auto: body.auto });
+      log("Meal request updated", active.find(person => person.id === member)?.name + " · " + date + " · Breakfast / lunch / dinner " + body.meals.map(value => (value / 100).toFixed(2)).join(" / ") + (body.auto ? " · Repeats daily" : ""), "meal");
     }
     if (body.action === "delete") {
       if (body.name !== mess.name) return fail("Enter the exact mess name.");
       const result = await collection().deleteOne({ _id: mess._id, version: mess.version });
       return result.deletedCount ? Response.json({ ok: true }) : fail("The mess changed. Refresh and retry.", 409);
     }
+    if (event) mess.activity = [event, ...(mess.activity ?? [])].slice(0, 100);
     const { _id, version, ...changes } = mess;
     const result = await collection().updateOne({ _id, version }, { $set: changes, $inc: { version: 1 } });
     return result.modifiedCount ? Response.json({ ok: true }) : fail("Another update was saved first. Refresh and retry.", 409);

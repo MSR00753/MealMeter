@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { Activity, ArrowDownLeft, ArrowLeft, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Trash2, UserCog, Users, UserRound, Wallet, X } from "lucide-react";
+import { Activity, ArrowDownLeft, ArrowLeft, Bell, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Trash2, UserCog, Users, UserRound, Wallet, X } from "lucide-react";
 import { kinds, requestDate, splitExpense, summaries, today, type Entry, type Kind, type Mess, type Period } from "../../lib/accounting/model";
+import type { NotificationFeed } from "../../lib/accounting/activity";
 
-type Data = { account: { name: string; email: string; phone: string; avatarUrl?: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string> };
+type Data = { account: { name: string; email: string; phone: string; avatarUrl?: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string>; notifications?: NotificationFeed };
 const nav = [
   { key: "Home", icon: House, tone: "violet" }, { key: "Meals", icon: Soup, tone: "coral" }, { key: "Deposits", icon: Wallet, tone: "blue" },
   { key: "Expenses", icon: ShoppingBag, tone: "sand" }, { key: "Reports", icon: CalendarDays, tone: "violet", label: "Active Month Details" },
-  { key: "All Months", icon: History, tone: "violet", label: "All Month Details" }, { key: "Members", icon: Users, tone: "mint", label: "Mess Members" }, { key: "Settings", icon: Settings, tone: "blue", label: "Mess Settings" }, { key: "Profile", icon: UserRound, tone: "violet" }
+  { key: "All Months", icon: History, tone: "violet", label: "All Month Details" }, { key: "Members", icon: Users, tone: "mint", label: "Mess Members" }, { key: "Settings", icon: Settings, tone: "blue", label: "Mess Settings" }, { key: "Notifications", icon: Bell, tone: "coral" }, { key: "Profile", icon: UserRound, tone: "violet" }
 ] as const;
 type View = (typeof nav)[number]["key"];
 
@@ -27,6 +28,10 @@ const expenseOptions = [
 ] as const;
 const fmt = (value: number) => new Intl.NumberFormat("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 const empty: Data = { account: null, mess: null };
+const emptyFeed: NotificationFeed = { events: [], unread: 0, readThrough: 0 };
+const activityIcons = { meal: Soup, deposit: Wallet, expense: ShoppingBag, workspace: Activity };
+const activityTone = { meal: "violet", deposit: "mint", expense: "coral", workspace: "blue" };
+const activityTime = new Intl.DateTimeFormat("en-BD", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dhaka" });
 const emptyMess: Mess = { id: "", version: 0, name: "Your workspace", currency: "৳", cutoff: "10:00", members: [], requests: [], periods: [{ id: "", name: "", start: "", entries: [], opening: {}, memberIds: [] }] };
 const titleDate = (value: string) => new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value + "T00:00:00Z"));
 
@@ -40,6 +45,7 @@ function Avatar({ name, url }: { name: string; url?: string }) {
 
 export default function Dashboard() {
   const [data, setData] = useState<Data>(empty);
+  const notifications = data.notifications ?? emptyFeed;
   const [view, setView] = useState<View>("Home");
   const [historyDepth, setHistoryDepth] = useState(0);
   const [drawer, setDrawer] = useState(false);
@@ -105,6 +111,42 @@ export default function Dashboard() {
     setData(result);
   }
   useEffect(() => { void load().catch(error => setNotice(error.message)); }, []);
+  useEffect(() => {
+    const messId = data.mess?.id;
+    if (!messId) return;
+    const activityPath = "/api/mess?activity=" + encodeURIComponent(messId);
+    const controller = new AbortController();
+    async function refresh() {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const response = await fetch(activityPath, { cache: "no-store", signal: controller.signal });
+        if (response.status === 401 || response.status === 404) {
+          if (!controller.signal.aborted) await load();
+          return;
+        }
+        if (!response.ok) return;
+        const next: NotificationFeed = await response.json();
+        if (!Array.isArray(next.events) || controller.signal.aborted) return;
+        setData(current => {
+          if (current.mess?.id !== messId) return current;
+          const previous = current.notifications ?? emptyFeed;
+          const events = (previous.events[0]?.sequence ?? 0) > (next.events[0]?.sequence ?? 0) ? previous.events : next.events;
+          const readThrough = Math.max(previous.readThrough, next.readThrough);
+          return { ...current, notifications: { events, readThrough, unread: events.filter(event => event.sequence > readThrough).length } };
+        });
+      } catch {
+        // A later refresh will retry without interrupting the workspace.
+      }
+    }
+    const timer = window.setInterval(() => void refresh(), 20000);
+    document.addEventListener("visibilitychange", refresh);
+    void refresh();
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [data.mess?.id]);
   useEffect(() => {
     function restore() {
       setView(viewFromLocation());
@@ -338,7 +380,7 @@ export default function Dashboard() {
           <button className={view === "Reports" || view === "All Months" ? "selected" : ""} onClick={() => go("All Months")}><History size={18} aria-hidden="true" /> Reports</button>
           <button onClick={() => open("Help")}><CircleHelp size={18} aria-hidden="true" /> Help</button>
         </nav>}
-        <div className="top-actions"><button className="profile-shortcut" aria-label="Account profile" onClick={() => go("Profile")}><span>{data.account?.name}</span><Avatar name={data.account?.name ?? ""} url={data.account?.avatarUrl} /></button></div>
+        <div className="top-actions">{!isOnboarding && <button className="bell-shortcut" aria-label={notifications.unread ? "Notifications, " + notifications.unread + " unread" : "Notifications"} aria-current={view === "Notifications" ? "page" : undefined} onClick={() => go("Notifications")}><Bell size={20} aria-hidden="true" />{notifications.unread > 0 && <span className="bell-badge" aria-hidden="true">{notifications.unread > 99 ? "99+" : notifications.unread}</span>}</button>}<button className="profile-shortcut" aria-label="Account profile" aria-current={view === "Profile" ? "page" : undefined} onClick={() => go("Profile")}><span>{data.account?.name}</span><Avatar name={data.account?.name ?? ""} url={data.account?.avatarUrl} /></button></div>
       </header>
       <main className="content">
         {notice && !modal && <div role="status" className="notice">{notice}<button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={17} /></button></div>}
@@ -396,6 +438,15 @@ export default function Dashboard() {
               {member.id !== actorId && <div className="actions"><button className="text-button danger" onClick={() => open("Remove member:" + member.id)}>Remove</button></div>}</>}
           </section>)}</div></>}
 
+          {view === "Notifications" && <section className="activity-feed" aria-label="Mess activity">
+            <div className="section-head"><div><h2>Mess activity</h2><p>{notifications.unread ? notifications.unread + " unread" : "You're caught up"}</p></div>{notifications.unread > 0 && <button className="secondary" disabled={pending} onClick={() => void mutate("mess", { action: "read-activity", through: notifications.events[0].sequence })}>Mark all as read</button>}</div>
+            {notifications.events.length === 0 && <div className="panel"><p>New meals, deposits, expenses and workspace changes will appear here.</p></div>}
+            {notifications.events.map(event => {
+              const Icon = activityIcons[event.category];
+              const unread = event.sequence > notifications.readThrough;
+              return <article className={"panel activity-card" + (unread ? " activity-unread" : "")} key={event.sequence}><span className={"stat-icon " + activityTone[event.category]}><Icon size={20} aria-hidden="true" /></span><div><h3>{event.title}{unread && <span className="activity-new">New</span>}</h3><p>{event.details}</p><small>{event.actor} · <time dateTime={event.at}>{activityTime.format(new Date(event.at))}</time></small></div></article>;
+            })}
+          </section>}
           {view === "Profile" && <section className="panel profile-panel"><header className="profile-cover"><Avatar name={data.account?.name ?? ""} url={data.account?.avatarUrl} /><div><h2>{data.account?.name}</h2><small>{isOnboarding ? "MealMeter account" : manager ? "Mess manager" : "Mess member"}</small></div></header><div className="profile-body"><div className="actions"><label className="secondary photo-upload">Choose profile photo<input type="file" accept="image/jpeg,image/png,image/webp" disabled={pending} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void uploadAvatar(file); }} /></label>{data.account?.avatarUrl && <button className="text-button danger" disabled={pending} onClick={() => void mutate("account", { action: "avatar", avatar: "" })}>Remove photo</button>}</div><h2>Account information</h2><form className="form" onSubmit={event => submit(event, fields => ({ action: "profile", name: fields.get("name"), phone: fields.get("phone") }), "account")}><Field name="Display name"><input name="name" defaultValue={data.account?.name} required maxLength={80} /></Field><Field name="Email"><input readOnly value={data.account?.email ?? ""} /></Field><Field name="Phone (optional)"><input name="phone" type="tel" autoComplete="tel" defaultValue={data.account?.phone} maxLength={30} /></Field><button className="primary" disabled={pending}>Save profile</button></form>
         <div className="actions profile-actions"><button className="secondary" onClick={() => open("Change password")}>Change password</button><button className="text-button" disabled={pending} onClick={() => { go("Home", true); void mutate("account", { action: "logout" }); }}>Sign out</button></div></div></section>}
 

@@ -198,3 +198,13 @@ input[type=checkbox] { width:17px; height:17px; accent-color:var(--green); }
 .photo-upload { position:relative; cursor:pointer; }
 .photo-upload input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
 .photo-upload:focus-within { outline:2px solid #6443aa; outline-offset:2px; }
+.bell-shortcut { display:grid; place-items:center; position:relative; width:42px; height:42px; border-radius:12px; background:#ffe9e4; color:#a53848; }
+.bell-shortcut:hover,.bell-shortcut[aria-current] { background:#ffd5cd; }
+.bell-badge { position:absolute; top:-5px; right:-5px; display:grid; place-items:center; min-width:20px; height:20px; padding-inline:4px; border:2px solid white; border-radius:10px; background:#aa3047; color:white; font-size:10px; font-weight:750; }
+.activity-feed { display:grid; gap:11px; max-width:850px; margin-inline:auto; }
+.activity-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:12px; }
+.activity-card h3 { font-weight:720; }
+.activity-card p { overflow-wrap:anywhere; }
+.activity-card small { margin-top:7px; }
+.activity-unread { border-left:4px solid #8666c7; background:#fdfaff; }
+.activity-new { display:inline-block; margin-left:9px; padding:1px 6px; border-radius:5px; background:#eee5ff; color:#523185; font-size:.72rem; }

@@ -43,5 +43,5 @@ export async function session() {
   const account = await accounts().findOne({ _id: id }, { projection: { sessionVersion: 1 } });
   return account && String(account.sessionVersion ?? 0) === version ? id : null;
 }
-export type Account = { _id: string; email: string; name: string; hash: string; language: "en" | "bn"; sessionVersion?: number; phone?: string; avatar?: string; avatarVersion?: string };
+export type Account = { _id: string; email: string; name: string; hash: string; language: "en" | "bn"; sessionVersion?: number; phone?: string; avatar?: string; avatarVersion?: string; activityRead?: Record<string, number> };
 export const accounts = () => database().collection<Account>("accounts");
