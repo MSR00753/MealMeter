@@ -37,3 +37,29 @@ test("previous balances can be used as the opening balance", () => {
   const opening = Object.fromEntries(Object.entries(before.people).map(([id, row]) => [id, row.balance]));
   assert.equal(summaries({ ...period([]), opening }).balance, before.balance);
 });
+
+test("equal fractional shares break ties consistently and preserve the whole market amount", () => {
+  const result = summaries({ ...period([
+    { ...base, id: "meal", kind: "meal", amount: 0, meals: { a: [0, 30, 0], b: [0, 30, 0], c: [0, 30, 0] } },
+    { ...base, id: "market", kind: "meal-cost", amount: 100, members: ["c", "a", "b"], credit: true },
+    { ...base, id: "shared", kind: "shared", amount: 200, members: ["a", "b", "c"] }
+  ]), memberIds: ["c", "b", "a"] });
+  assert.deepEqual(["a","b","c"].map(id => result.people[id].mealCost), [34,33,33]);
+  assert.deepEqual(["a","b","c"].map(id => result.people[id].shared), [67,67,66]);
+  assert.equal(result.shopperCredit, 100);
+  assert.equal(result.opening, 115);
+  assert.equal(result.balance, -85);
+});
+
+test("market costs stay unallocated until meals exist and reconcile after an entry is added or removed", () => {
+  const market: Entry = { ...base, id: "market", kind: "meal-cost", amount: 12345 };
+  const meals: Entry = { ...base, id: "meal", kind: "meal", amount: 0, meals: { a: [0, 120, 0], b: [0, 0, 80] } };
+  const before = summaries(period([market]));
+  const after = summaries(period([market, meals]));
+  assert.equal(before.unallocatedMarket, 12345);
+  assert.equal(after.unallocatedMarket, 0);
+  assert.equal(after.people.a.mealCost, 7407);
+  assert.equal(after.people.b.mealCost, 4938);
+  assert.equal(after.balance, before.balance);
+  assert.equal(summaries(period([meals])).cost, 0);
+});

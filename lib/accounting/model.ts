@@ -17,6 +17,7 @@ export function summaries(period: Period) {
   const ids = new Set([...period.memberIds, ...Object.keys(period.opening)]);
   const people = Object.fromEntries([...ids].map(id => [id, { meals: 0, deposit: 0, mealCost: 0, individual: 0, shared: 0, opening: period.opening[id] ?? 0, cost: 0, balance: 0 }]));
   let market = 0;
+  let shopperCredit = 0;
   for (const entry of period.entries) {
     if (entry.kind === "meal") for (const [id, values] of Object.entries(entry.meals)) people[id].meals += values.reduce((a, b) => a + b, 0);
     if (entry.kind === "deposit") people[entry.members[0]].deposit += entry.amount;
@@ -24,17 +25,21 @@ export function summaries(period: Period) {
     if (entry.kind === "shared") for (const share of splitExpense(entry.amount, entry.members)) people[share.id].shared += share.amount;
     if (entry.kind === "meal-cost") {
       market += entry.amount;
-      if (entry.credit) for (const share of splitExpense(entry.amount, entry.members)) people[share.id].deposit += share.amount;
+      if (entry.credit) for (const share of splitExpense(entry.amount, entry.members)) {
+        people[share.id].deposit += share.amount;
+        shopperCredit += share.amount;
+      }
     }
   }
   const mealUnits = Object.values(people).reduce((sum, person) => sum + person.meals, 0);
   const meals = mealUnits / 100;
   const rate = meals ? market / meals : 0;
   if (mealUnits > 0) {
+    const denominator = BigInt(mealUnits);
     const allocations = Object.entries(people).filter(([, person]) => person.meals > 0).map(([id, person]) => {
-      const exact = market * (person.meals / mealUnits);
-      return { id, whole: Math.floor(exact), remainder: exact - Math.floor(exact) };
-    }).sort((a, b) => b.remainder - a.remainder || a.id.localeCompare(b.id));
+      const numerator = BigInt(market) * BigInt(person.meals);
+      return { id, whole: Number(numerator / denominator), remainder: numerator % denominator };
+    }).sort((a, b) => a.remainder === b.remainder ? a.id.localeCompare(b.id) : a.remainder > b.remainder ? -1 : 1);
     const remaining = market - allocations.reduce((sum, item) => sum + item.whole, 0);
     allocations.forEach((item, index) => { people[item.id].mealCost = item.whole + Number(index < remaining); });
   }
@@ -43,7 +48,9 @@ export function summaries(period: Period) {
     person.balance = person.opening + person.deposit - person.cost;
   }
   const total = Object.values(people).reduce((a, p) => ({ deposit: a.deposit + p.deposit, cost: a.cost + p.cost, balance: a.balance + p.balance, shared: a.shared + p.shared, individual: a.individual + p.individual }), { deposit: 0, cost: 0, balance: 0, shared: 0, individual: 0 });
-  return { people, market, rate, meals, ...total, balance: total.balance - (mealUnits ? 0 : market) };
+  const opening = Object.values(people).reduce((sum, person) => sum + person.opening, 0);
+  const unallocatedMarket = mealUnits ? 0 : market;
+  return { people, market, rate, meals, opening, shopperCredit, unallocatedMarket, ...total, balance: total.balance - unallocatedMarket };
 }
 
 export function today() {
