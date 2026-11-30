@@ -67,6 +67,21 @@ export default function Dashboard() {
   const mine = metrics.people[actorId];
   const money = (cents: number) => (cents < 0 ? "−" : "") + mess.currency + fmt(Math.abs(cents) / 100);
   const memberName = (id: string) => mess.members.find(person => person.id === id)?.name ?? "Former member";
+
+  function memberCards() {
+    return <section className="member-balances" aria-label="Member balances">
+      <div className="section-head"><div><h2>All member balances</h2><p>{live.name} · {active.length} {active.length === 1 ? "member" : "members"}</p></div>{view === "Home" && <button className="secondary" onClick={() => go("Members")}>View members</button>}</div>
+      <div className="balance-grid">{Object.entries(metrics.people).map(([id, person]) => <article className="balance-card panel" key={id}>
+        <header><span className="initial">{memberName(id).split(" ").slice(0, 2).map(word => word[0]).join("")}</span><div><h3>{memberName(id)}</h3><small>{id === actorId ? "Your account" : mess.members.find(member => member.id === id)?.active ? "Member" : "Former member"}</small></div><div className={person.balance < 0 ? "danger balance-amount" : "positive balance-amount"}><strong>{money(person.balance)}</strong><small>{person.balance < 0 ? "Owes" : person.balance > 0 ? "Credit" : "Settled"}</small></div></header>
+        <dl className="balance-facts">
+          <div><dt>Meals</dt><dd>{fmt(person.meals / 100)}</dd></div><div><dt>Deposits</dt><dd>{money(person.deposit)}</dd></div>
+          <div><dt>Meal cost</dt><dd>{money(person.mealCost)}</dd></div><div><dt>Individual costs</dt><dd>{money(person.individual)}</dd></div>
+          <div><dt>Shared costs</dt><dd>{money(person.shared)}</dd></div><div><dt>Opening balance</dt><dd>{money(person.opening)}</dd></div>
+          <div className="balance-total"><dt>Total cost</dt><dd>{money(person.cost)}</dd></div>
+        </dl>
+      </article>)}</div>
+    </section>;
+  }
   const effectiveDate = requestDate(mess.cutoff);
   const [lookupDate, setLookupDate] = useState("");
   const [requestMember, setRequestMember] = useState("");
@@ -318,9 +333,7 @@ export default function Dashboard() {
             <section className="hero"><div><span className="hero-period"><CalendarDays size={15} /> {live.name}</span><h2>{mess.name}</h2><p>{fmt(metrics.meals)} meals recorded across {active.length} members</p><button className="hero-button" onClick={() => { setReportId(live.id); go("Reports"); }}>View current report</button></div></section>
             <div className="stats">{stats.map(({ label, value, icon: Icon, note, color }) => <section className={"stat stat-" + color} key={label}><span className={"stat-icon " + color}><Icon size={21} /></span><div>{label}</div><strong>{value}</strong><small>{note}</small></section>)}</div>
             <div className="overview-grid">
-              <section className="panel balances"><div className="section-head"><div><h2>Member balances</h2><p>What each member owes or can carry forward</p></div><button className="text-button" onClick={() => go("Members")}>View members</button></div>
-                {Object.entries(metrics.people).map(([id, person]) => <div className="person" key={id}><span className="initial">{memberName(id).split(" ").slice(0, 2).map(word => word[0]).join("")}</span><div><strong>{memberName(id)}</strong><small>{fmt(person.meals / 100)} meals</small></div><strong className={person.balance < 0 ? "danger" : "positive"}>{money(person.balance)}<small>{person.balance < 0 ? "Owes" : person.balance > 0 ? "Credit" : "Settled"}</small></strong></div>)}
-              </section>
+              {memberCards()}
               <div className="side-panels"><section className="panel"><div className="section-head"><div><h2>My summary</h2><p>{actor?.name}</p></div><span className="stat-icon mint"><ArrowDownLeft size={21} /></span></div>
                 {mine && <dl className="summary"><div><dt>Meals</dt><dd>{fmt(mine.meals / 100)}</dd></div><div><dt>Deposits</dt><dd>{money(mine.deposit)}</dd></div><div><dt>Expenses</dt><dd>{money(mine.cost)}</dd></div><div><dt>Balance</dt><dd>{money(mine.balance)}</dd></div></dl>}
               </section><section className="panel"><h2>Meal request</h2><p>Requests entered after {mess.cutoff} Dhaka time apply from the next day.</p><div className="actions"><button className="secondary" onClick={() => open("Set meal request")}>{manager ? "Set meal request" : "My meal request"}</button><button className="text-button" onClick={() => go("Meals")}>View requests</button></div></section>
@@ -345,7 +358,7 @@ export default function Dashboard() {
               <tbody>{Object.entries(summaries(report).people).map(([id, person]) => <tr key={id}><td>{memberName(id)}</td>{[person.opening, person.deposit, person.mealCost, person.individual, person.shared, person.balance].map((value, index) => <td key={index}>{money(value)}</td>)}</tr>)}</tbody></table></div>
           </section>}
 
-          {view === "Members" && <div className="member-grid">{active.map(member => <section className="panel" key={member.id}><div className="section-head"><div><h2>{member.name}</h2><p>{member.role} {member.email && "· " + member.email}</p></div></div><p>Market date · {member.bazar ? titleDate(member.bazar) : "Unscheduled"}</p>
+          {view === "Members" && <>{memberCards()}<h2 className="member-directory-title">Member directory</h2><div className="member-grid">{active.map(member => <section className="panel" key={member.id}><div className="section-head"><div><h2>{member.name}</h2><p>{member.role} {member.email && "· " + member.email}</p></div></div><p>Market date · {member.bazar ? titleDate(member.bazar) : "Unscheduled"}</p>
             {manager && <><form className="inline-form" onSubmit={event => submit(event, fields => ({ action: "bazar", id: member.id, date: fields.get("date") }))}><input aria-label={"Market date for " + member.name} type="date" name="date" defaultValue={member.bazar} /><button className="secondary" disabled={pending}>Save date</button></form>
               {member.email && <button className="text-button copy-control" onClick={() => void copyText(member.email, "Email")}><Copy size={15} /> Copy email</button>}
               {data.invites?.[member.id] && <><Field name="Invitation code"><input readOnly value={data.invites[member.id]} onFocus={event => event.currentTarget.select()} /></Field><button className="text-button copy-control" onClick={async () => {
@@ -353,7 +366,7 @@ export default function Dashboard() {
                 setCopiedInvite(copied ? { memberId: member.id } : undefined);
               }}><Copy size={15} aria-hidden="true" /> {copiedInvite?.memberId === member.id ? "Copied" : "Copy invite code"}</button></>}
               {member.id !== actorId && <div className="actions"><button className="text-button danger" onClick={() => open("Remove member:" + member.id)}>Remove</button></div>}</>}
-          </section>)}</div>}
+          </section>)}</div></>}
 
           {view === "Settings" && <div className="settings-grid">
             <section className="panel"><h2>Mess settings</h2><form className="form" onSubmit={event => { submit(event, fields => ({ action: "settings", name: fields.get("name"), currency: fields.get("currency"), cutoff: fields.get("cutoff") })); }}><Field name="Mess name"><input name="name" defaultValue={mess.name} required maxLength={100} readOnly={!manager} /></Field><Field name="Currency symbol"><input name="currency" required defaultValue={mess.currency} maxLength={8} readOnly={!manager} /></Field><Field name="Meal request cutoff (Dhaka time)"><input name="cutoff" type="time" defaultValue={mess.cutoff} required readOnly={!manager} /></Field>{manager && <button className="primary" disabled={pending}>Save settings</button>}</form></section>

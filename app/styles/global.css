@@ -174,3 +174,16 @@ input[type=checkbox] { width:17px; height:17px; accent-color:var(--green); }
 @media (min-width:761px) and (max-width:1000px) { .breadcrumb > span,.breadcrumb > svg { display:none; } .profile-shortcut > span:first-child { display:none; } .top-shortcuts button { font-size:.82rem; } }
 @media (max-width:390px) { .breadcrumb > span,.breadcrumb > svg { display:none; } .content { padding-inline:12px; } .stat,.panel { padding:12px; } .stats { gap:8px; } .meal-fields { gap:5px; } .meal-fields .field span { font-size:.76rem; } }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none !important; animation:none !important; } }
+.member-balances { min-width:0; }
+.balance-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); gap:14px; margin-top:12px; }
+.balance-card { border-top:3px solid #a88add; }
+.balance-card:nth-child(3n+2) { border-top-color:#67a6d9; }
+.balance-card:nth-child(3n+3) { border-top-color:#de9489; }
+.balance-card header { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; }
+.balance-card h3 { font-weight:700; overflow-wrap:anywhere; }
+.balance-amount { text-align:right; font-size:1.05rem; overflow-wrap:anywhere; }
+.balance-facts { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:13px; padding:12px; background:#f5f2fa; border-radius:10px; }
+.balance-facts dt { color:var(--muted); font-size:.8rem; }
+.balance-facts dd { font-weight:650; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.balance-total { grid-column:1/-1; display:flex; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px solid var(--line); }
+.member-directory-title { margin:20px 0 10px; }
