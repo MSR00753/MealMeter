@@ -482,9 +482,9 @@ export default function Dashboard() {
               {member.id !== actorId && <div className="actions"><button className="text-button danger" onClick={() => open("Remove member:" + member.id)}>Remove</button></div>}</>}
           </section>)}</div></>}
 
-          {view === "Notifications" && <section className="activity-feed" aria-label="Mess activity">
-            <div className="section-head"><div><h2>Mess activity</h2><p>{notifications.unread ? notifications.unread + " unread" : "You're caught up"}</p></div>{notifications.unread > 0 && <button className="secondary" disabled={pending} onClick={() => void mutate("mess", { action: "read-activity", through: notifications.events[0].sequence })}>Mark all as read</button>}</div>
-            {notifications.events.length === 0 && <div className="panel"><p>New meals, deposits, expenses and workspace changes will appear here.</p></div>}
+          {view === "Notifications" && <section className="activity-feed" aria-label="Your activity">
+            <div className="section-head"><div><h2>Your activity</h2><p>{notifications.unread ? notifications.unread + " unread" : "You're caught up"}</p></div>{notifications.unread > 0 && <button className="secondary" disabled={pending} onClick={() => void mutate("mess", { action: "read-activity", through: notifications.events[0].sequence })}>Mark all as read</button>}</div>
+            {notifications.events.length === 0 && <div className="panel"><p>Updates about your meals, deposits and expenses will appear here.</p></div>}
             {notifications.events.map(event => {
               const Icon = activityIcons[event.category];
               const unread = event.sequence > notifications.readThrough;
