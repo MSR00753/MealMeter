@@ -60,7 +60,8 @@ export default function Dashboard() {
   }, [copiedInvite]);
   const [pending, setPending] = useState(false);
   const [kind, setKind] = useState<Kind>("meal");
-  const [filter, setFilter] = useState<Kind | "all">("all");
+  const [filter, setFilter] = useState<Kind>("meal");
+  const [reportLimit, setReportLimit] = useState(10);
   const [reportId, setReportId] = useState("");
   const [edit, setEdit] = useState<Entry>();
   const [mealDraft, setMealDraft] = useState<{ date: string; meals: Entry["meals"] }>();
@@ -153,7 +154,8 @@ export default function Dashboard() {
       setHistoryDepth(window.history.state?.mealMeterDepth ?? 0);
       setDrawer(false);
       setModal("");
-      setFilter("all");
+      setFilter("meal");
+      setReportLimit(10);
       setNotice("");
     }
     restore();
@@ -180,7 +182,8 @@ export default function Dashboard() {
     }
     setView(key);
     setDrawer(false);
-    setFilter("all");
+    setFilter("meal");
+    setReportLimit(10);
     setNotice("");
   }
 
@@ -291,7 +294,9 @@ export default function Dashboard() {
       pdf.setFontSize(11);
       line(period.name + " | " + period.start + " to " + (period.end ?? today()));
       line("Meals: " + fmt(totals.meals) + " | Meal rate: " + fmt(totals.rate / 100));
-      line("Deposits: " + fmt(totals.deposit / 100) + " | Balance: " + fmt(totals.balance / 100));
+      line("Opening balance: " + fmt(totals.opening / 100) + " | Deposits: " + fmt(totals.deposit / 100));
+      line("Market: " + fmt(totals.market / 100) + " | Individual: " + fmt(totals.individual / 100) + " | Shared: " + fmt(totals.shared / 100));
+      line("Closing balance: " + fmt(totals.balance / 100));
       y += 4;
       for (const [id, person] of Object.entries(totals.people)) line(memberName(id) + " | Meals " + fmt(person.meals / 100) + " | Deposits " + fmt(person.deposit / 100) + " | Cost " + fmt(person.cost / 100) + " | Balance " + fmt(person.balance / 100));
       y += 4;
@@ -322,16 +327,48 @@ export default function Dashboard() {
       byDate.set(row.date, rows);
     }
     const members = period.memberIds;
-    return <div className="table-wrap"><table><thead><tr><th>Date</th><th>Total meals</th>{members.map(id => <th key={id}>{memberName(id)}</th>)}{period === live && manager && <th>Actions</th>}</tr></thead>
-      <tbody>{[...byDate].map(([date, rows]) => {
-        const meals = Object.assign({}, ...rows.map(row => row.meals)) as Entry["meals"];
-        return <tr key={date}><td>{titleDate(date)}</td><td>{fmt(Object.values(meals).flat().reduce((total, value) => total + value, 0) / 100)}</td>
-          {members.map(id => <td key={id}>{meals[id] ? meals[id].map((value, index) => <small key={mealNames[index]}>{mealNames[index]} {fmt(value / 100)}</small>) : "—"}</td>)}
+    function mealCell(values: number[]) {
+      return <><dl className="meal-cell">{values.map((value, index) => <div key={mealNames[index]}><dt>{mealNames[index]}</dt><dd>{fmt(value / 100)}</dd></div>)}</dl><strong>Total {fmt(values.reduce((sum, value) => sum + value, 0) / 100)}</strong></>;
+    }
+    return <><div className="table-wrap month-meal-table" tabIndex={0} aria-label="Daily meal table"><table><thead><tr><th scope="col">Date</th><th scope="col">Daily total</th>{members.map(id => <th scope="col" key={id}>{memberName(id)}</th>)}{period === live && manager && <th scope="col">Actions</th>}</tr></thead>
+      <tbody>{[...byDate].slice(0, reportLimit).map(([date, rows]) => {
+        const meals: Entry["meals"] = {};
+        const daily = [0, 0, 0];
+        for (const row of rows) for (const [id, units] of Object.entries(row.meals)) {
+          const member = meals[id] ??= [0, 0, 0];
+          units.forEach((value, index) => { member[index] += value; daily[index] += value; });
+        }
+        return <tr key={date}><th scope="row">{titleDate(date)}</th><td>{mealCell(daily)}</td>
+          {members.map(id => <td key={id}>{meals[id] ? mealCell(meals[id]) : "—"}</td>)}
           {period === live && manager && <td>{rows.map((row, index) => <div key={row.id}><button className="text-button" onClick={() => entryForm("meal", row)}>Edit{rows.length > 1 ? " " + (index + 1) : ""}</button>{" "}<button className="text-button danger" onClick={() => { setEdit(row); open("Remove entry"); }}>Remove</button></div>)}</td>}
         </tr>;
-      })}{!byDate.size && <tr><td colSpan={members.length + 3} className="empty">No meal entries yet.</td></tr>}</tbody></table></div>;
+      })}{!byDate.size && <tr><td colSpan={members.length + (period === live && manager ? 3 : 2)} className="empty">No meal entries yet.</td></tr>}</tbody></table></div>
+    {byDate.size > reportLimit && <button className="secondary report-more" onClick={() => setReportLimit(limit => limit + 10)}>Load more days</button>}</>;
+  }
+
+  function reportEntries(period: Period, kind: Exclude<Kind, "meal">) {
+    const rows = sorted(period).filter(row => row.kind === kind);
+    return <div className="report-entry-list">
+      {!rows.length && <p className="empty">No {kinds[kind].toLowerCase()} recorded for this period.</p>}
+      {rows.slice(0, reportLimit).map(row => {
+        const names = row.members.map(memberName).join(", ");
+        return <article className="report-entry" data-kind={kind} key={row.id}>
+          <span className="report-date" aria-hidden="true"><strong>{Number(row.date.slice(-2))}</strong><small>{new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" }).format(new Date(row.date + "T00:00:00Z"))}</small></span>
+          <div className="report-entry-body"><div className="report-entry-heading"><h3>{kind === "deposit" || kind === "individual" ? names : kinds[kind]}</h3><strong>{money(row.amount)}</strong></div>
+            <small><time dateTime={row.date}>{titleDate(row.date)}</time>{kind === "shared" ? " · Split among " + row.members.length + " members" : ""}</small>
+            {kind === "meal-cost" && names && <p><strong>Shoppers</strong> {names}</p>}
+            {row.note && <p>{row.note}</p>}
+            <div className="actions">{(kind === "shared" || (kind === "meal-cost" && row.credit)) && <button className="text-button" onClick={() => { setEdit(row); open("Expense breakdown"); }}>{kind === "shared" ? "View member shares" : "View shopper credits"}</button>}
+              {period === live && manager && <><button className="text-button" onClick={() => entryForm(kind, row)}>Edit</button><button className="text-button danger" onClick={() => { setEdit(row); open("Remove entry"); }}>Remove</button></>}
+            </div>
+          </div>
+        </article>;
+      })}
+      {rows.length > reportLimit && <button className="secondary report-more" onClick={() => setReportLimit(limit => limit + 10)}>Load more entries</button>}
+    </div>;
   }
   const sorted = (period: Period) => [...period.entries].sort((a, b) => b.date.localeCompare(a.date));
+  const reportTotals = view === "Reports" ? summaries(report) : null;
   const isOnboarding = !!data.account && !data.mess;
   const stats = [
     { label: "Total deposits", value: money(metrics.deposit), icon: Wallet, note: "Money received", color: "blue" },
@@ -420,12 +457,19 @@ export default function Dashboard() {
           {["Meals", "Deposits", "Expenses"].includes(view) && <section className="panel"><h2>{view === "Meals" ? "Meal records" : view === "Deposits" ? "Deposit history" : "Expense history"}</h2>{table(sorted(live).filter(row => view === "Meals" ? row.kind === "meal" : view === "Deposits" ? row.kind === "deposit" : !["meal", "deposit"].includes(row.kind)), manager)}</section>}
 
           {view === "All Months" && <section className="panel month-list"><h2>Accounting periods</h2>{mess.periods.map(period => <button className="expense-option month-option" key={period.id} onClick={() => { setReportId(period.id); go("Reports"); }}><span className="nav-icon violet"><CalendarDays size={17} aria-hidden="true" /></span><span><strong>{period.name}</strong><small>{titleDate(period.start)}{period.end ? " – " + titleDate(period.end) : " · Active"}</small></span><ChevronRight size={19} aria-hidden="true" /></button>)}</section>}
-          {view === "Reports" && <section className="panel"><div className="section-head"><div><h2>Period details</h2><p>{report.end ? "Closed · " + titleDate(report.end) : "Active since " + titleDate(report.start)}</p></div><div className="actions"><select aria-label="Select period" value={report.id} onChange={event => setReportId(event.target.value)}>{mess.periods.map(period => <option key={period.id} value={period.id}>{period.name}</option>)}</select>{manager && report === live && <button className="secondary" onClick={() => open("Rename period")}>Rename</button>}<button className="secondary" onClick={() => void download(report)}><Download size={17} /> PDF</button></div></div>
+          {view === "Reports" && reportTotals && <section className="panel month-details"><div className="section-head"><div><h2>Period details</h2><p>{report.end ? "Closed · " + titleDate(report.end) : "Active since " + titleDate(report.start)}</p></div><div className="actions"><select aria-label="Select period" value={report.id} onChange={event => { setReportId(event.target.value); setReportLimit(10); }}>{mess.periods.map(period => <option key={period.id} value={period.id}>{period.name}</option>)}</select>{manager && report === live && <button className="secondary" onClick={() => open("Rename period")}>Rename</button>}<button className="primary" onClick={() => void download(report)}><Download size={17} /> Download PDF</button></div></div>
             {manager && mess.periods.indexOf(report) >= 2 && <button className="text-button danger" onClick={() => open("Remove archived period")}>Remove archived period</button>}
-            <div className="tabs"><button aria-pressed={filter === "all"} className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>All entries</button>{(Object.keys(kinds) as Kind[]).map(type => <button aria-pressed={filter === type} className={filter === type ? "selected" : ""} key={type} onClick={() => setFilter(type)}>{kinds[type]}</button>)}</div>
-            {filter === "meal" ? dailyMeals(report) : table(sorted(report).filter(row => filter === "all" || row.kind === filter), manager && report === live)}
+            <div className="tabs month-tabs" role="group" aria-label="Report category">{(Object.keys(kinds) as Kind[]).map(type => <button aria-pressed={filter === type} className={filter === type ? "selected" : ""} key={type} onClick={() => { setFilter(type); setReportLimit(10); }}>{kinds[type]}</button>)}</div>
+            <div className="month-recap">
+              <strong>{filter === "meal" ? fmt(reportTotals.meals) + " total meals" : filter === "deposit" ? money(reportTotals.deposit) + " total deposits" : money(filter === "meal-cost" ? reportTotals.market : reportTotals[filter]) + " total"}</strong>
+              {filter === "meal" && <span>{reportTotals.meals > 0 ? money(reportTotals.rate) + " per meal · Market expenses ÷ total meals" : "Meal rate appears once meals are recorded."}</span>}
+              {filter === "deposit" && reportTotals.shopperCredit > 0 && <span>Includes {money(reportTotals.shopperCredit)} in shopper credits. These credits are listed on the market expenses tab.</span>}
+            </div>
+            {filter === "meal" ? dailyMeals(report) : reportEntries(report, filter)}
             <h2 className="report-balances">Period balances</h2><div className="table-wrap"><table><thead><tr><th>Member</th><th>Opening</th><th>Deposits</th><th>Meal cost</th><th>Individual</th><th>Shared</th><th>Balance</th></tr></thead>
-              <tbody>{Object.entries(summaries(report).people).map(([id, person]) => <tr key={id}><td>{memberName(id)}</td>{[person.opening, person.deposit, person.mealCost, person.individual, person.shared, person.balance].map((value, index) => <td key={index}>{money(value)}</td>)}</tr>)}</tbody></table></div>
+              <tbody>{Object.entries(reportTotals.people).map(([id, person]) => <tr key={id}><td>{memberName(id)}</td>{[person.opening, person.deposit, person.mealCost, person.individual, person.shared, person.balance].map((value, index) => <td key={index}>{money(value)}</td>)}</tr>)}</tbody></table></div>
+            <p className="balance-equation"><strong>Mess balance {money(reportTotals.balance)}</strong><span>{money(reportTotals.opening)} opening + {money(reportTotals.deposit)} deposits − {money(reportTotals.market + reportTotals.individual + reportTotals.shared)} expenses</span></p>
+            {reportTotals.unallocatedMarket > 0 && <p>{money(reportTotals.unallocatedMarket)} in market expenses is included in the mess balance. It will be assigned to members after meals are recorded.</p>}
           </section>}
 
           {view === "Members" && <>{memberCards()}<h2 className="member-directory-title">Member directory</h2><div className="member-grid">{active.map(member => <section className="panel" key={member.id}><div className="section-head"><div><h2>{member.name}</h2><p>{member.role} {member.email && "· " + member.email}</p></div></div><p>Market date · {member.bazar ? titleDate(member.bazar) : "Unscheduled"}</p>

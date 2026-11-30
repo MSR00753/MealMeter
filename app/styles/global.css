@@ -208,3 +208,30 @@ input[type=checkbox] { width:17px; height:17px; accent-color:var(--green); }
 .activity-card small { margin-top:7px; }
 .activity-unread { border-left:4px solid #8666c7; background:#fdfaff; }
 .activity-new { display:inline-block; margin-left:9px; padding:1px 6px; border-radius:5px; background:#eee5ff; color:#523185; font-size:.72rem; }
+.month-tabs { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); padding:5px; gap:5px; background:#f1edf8; border-radius:12px; }
+.month-tabs button { min-height:43px; padding:6px; font-weight:650; }
+.month-tabs .selected { background:#6544a5; color:white; }
+.month-recap { display:flex; flex-wrap:wrap; align-items:center; gap:5px 14px; margin:14px 0; padding:12px 15px; border-radius:10px; background:#f1ebfb; }
+.month-recap span,.balance-equation span { color:var(--muted); font-size:.86rem; }
+.month-meal-table table { min-width:max-content; }
+.month-meal-table tbody th { font-weight:700; white-space:nowrap; }
+.month-meal-table th,.month-meal-table td { border:1px solid var(--line); vertical-align:top; }
+.month-meal-table td { min-width:134px; }
+.meal-cell { display:grid; gap:4px; margin-bottom:6px; }
+.meal-cell div { display:flex; justify-content:space-between; gap:10px; font-size:.83rem; }
+.meal-cell dt { color:var(--muted); }
+.meal-cell dd { font-variant-numeric:tabular-nums; }
+.report-entry-list { display:grid; max-width:690px; margin:0 auto; gap:10px; }
+.report-entry { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:12px; padding:14px; border:1px solid var(--line); border-radius:13px; }
+.report-date { width:48px; height:48px; display:grid; align-content:center; justify-items:center; border-radius:12px; background:#ede5fc; color:#57358b; line-height:1.05; }
+.report-date strong { font-size:1.15rem; }
+.report-entry[data-kind="deposit"] .report-date { background:#e1f2ff; color:#225884; }
+.report-entry[data-kind="meal-cost"] .report-date { background:#fff0d2; color:#814c0d; }
+.report-entry[data-kind="individual"] .report-date { background:#ffe5e0; color:#a03844; }
+.report-entry-heading { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 10px; }
+.report-entry h3 { font-weight:700; overflow-wrap:anywhere; }
+.report-entry-body p { overflow-wrap:anywhere; white-space:pre-wrap; }
+.report-entry-body .actions:empty { display:none; }
+.report-more { display:flex; width:max-content; margin:14px auto 0; }
+.balance-equation { display:grid; gap:4px; margin-top:13px; }
+@media (max-width:700px) { .month-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); } .report-entry { padding:10px; gap:8px; } }
