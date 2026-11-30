@@ -187,3 +187,14 @@ input[type=checkbox] { width:17px; height:17px; accent-color:var(--green); }
 .balance-facts dd { font-weight:650; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .balance-total { grid-column:1/-1; display:flex; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px solid var(--line); }
 .member-directory-title { margin:20px 0 10px; }
+.account-avatar { overflow:hidden; background:#ede5fe; color:#513389; }
+.account-avatar img { width:100%; height:100%; object-fit:cover; }
+.profile-panel { max-width:680px; margin-inline:auto; padding:0; overflow:hidden; }
+.profile-cover { display:flex; align-items:center; gap:15px; padding:24px; background:linear-gradient(120deg,#efe3ff,#e5f4ff 72%,#fff0df); }
+.profile-cover .account-avatar { width:76px; height:76px; border:3px solid white; border-radius:50%; font-size:1.55rem; }
+.profile-cover h2 { font-size:1.4rem; overflow-wrap:anywhere; }
+.profile-body { padding:20px; }
+.profile-body > h2 { margin-top:18px; }
+.photo-upload { position:relative; cursor:pointer; }
+.photo-upload input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
+.photo-upload:focus-within { outline:2px solid #6443aa; outline-offset:2px; }

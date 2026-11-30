@@ -36,13 +36,18 @@ const workspace = (accountId: string) => collection().findOne({ accountIds: acco
 function currentManager(mess: Stored) {
   return mess.managerId ?? mess.members.find(member => member.active && member.role === "manager")?.id;
 }
-function present(mess: Stored, accountId: string) {
+async function present(mess: Stored, accountId: string) {
   const { _id, accountIds, links, invites, managerId, ...data } = mess;
   const memberId = links[accountId];
   const owner = currentManager(mess);
   const manager = !!memberId && memberId === owner;
+  const profiles = await accounts().find({ _id: { $in: accountIds } }, { projection: { name: 1, avatarVersion: 1 } }).toArray();
+  const byMember = new Map(profiles.map(profile => [links[profile._id], profile]));
   return {
-    mess: { ...data, id: _id, members: data.members.map(member => ({ ...member, role: member.id === owner ? "manager" : "member", email: manager || member.id === memberId ? member.email : "" })) },
+    mess: { ...data, id: _id, members: data.members.map(member => {
+      const profile = byMember.get(member.id);
+      return { ...member, name: profile?.name ?? member.name, avatarUrl: profile?.avatarVersion ? "/api/account/avatar?id=" + profile._id + "&v=" + profile.avatarVersion : undefined, role: member.id === owner ? "manager" : "member", email: manager || member.id === memberId ? member.email : "" };
+    }) },
     memberId, invites: manager ? invites : {}
   };
 }
@@ -50,10 +55,10 @@ export async function GET() {
   try {
     const accountId = await session();
     if (!accountId) return Response.json({ account: null, mess: null });
-    const account = await accounts().findOne({ _id: accountId }, { projection: { hash: 0 } });
+    const account = await accounts().findOne({ _id: accountId }, { projection: { email: 1, name: 1, phone: 1, avatarVersion: 1 } });
     if (!account) return Response.json({ account: null, mess: null });
     const mess = await workspace(accountId);
-    return Response.json({ account: { email: account.email, name: account.name, phone: account.phone ?? "" }, ...(mess ? present(mess, accountId) : { mess: null }) });
+    return Response.json({ account: { email: account.email, name: account.name, phone: account.phone ?? "", avatarUrl: account.avatarVersion ? "/api/account/avatar?id=" + accountId + "&v=" + account.avatarVersion : undefined }, ...(mess ? await present(mess, accountId) : { mess: null }) });
   } catch {
     return fail("Could not connect to the account or database service.", 503);
   }

@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { Activity, ArrowDownLeft, ArrowLeft, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Trash2, UserCog, Users, Wallet, X } from "lucide-react";
+import { Activity, ArrowDownLeft, ArrowLeft, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Trash2, UserCog, Users, UserRound, Wallet, X } from "lucide-react";
 import { kinds, requestDate, splitExpense, summaries, today, type Entry, type Kind, type Mess, type Period } from "../../lib/accounting/model";
 
-type Data = { account: { name: string; email: string; phone: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string> };
+type Data = { account: { name: string; email: string; phone: string; avatarUrl?: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string> };
 const nav = [
   { key: "Home", icon: House, tone: "violet" }, { key: "Meals", icon: Soup, tone: "coral" }, { key: "Deposits", icon: Wallet, tone: "blue" },
   { key: "Expenses", icon: ShoppingBag, tone: "sand" }, { key: "Reports", icon: CalendarDays, tone: "violet", label: "Active Month Details" },
-  { key: "All Months", icon: History, tone: "violet", label: "All Month Details" }, { key: "Members", icon: Users, tone: "mint", label: "Mess Members" }, { key: "Settings", icon: Settings, tone: "blue", label: "Mess Settings" }
+  { key: "All Months", icon: History, tone: "violet", label: "All Month Details" }, { key: "Members", icon: Users, tone: "mint", label: "Mess Members" }, { key: "Settings", icon: Settings, tone: "blue", label: "Mess Settings" }, { key: "Profile", icon: UserRound, tone: "violet" }
 ] as const;
 type View = (typeof nav)[number]["key"];
 
@@ -32,6 +32,10 @@ const titleDate = (value: string) => new Intl.DateTimeFormat("en", { day: "numer
 
 function Field({ name, children }: { name: string; children: ReactNode }) {
   return <label className="field"><span>{name}</span>{children}</label>;
+}
+
+function Avatar({ name, url }: { name: string; url?: string }) {
+  return <span className="avatar account-avatar">{url ? <Image src={url} width={192} height={192} unoptimized alt="" /> : name.split(/\s+/).slice(0, 2).map(word => word[0]?.toUpperCase()).join("")}</span>;
 }
 
 export default function Dashboard() {
@@ -72,7 +76,7 @@ export default function Dashboard() {
     return <section className="member-balances" aria-label="Member balances">
       <div className="section-head"><div><h2>All member balances</h2><p>{live.name} · {active.length} {active.length === 1 ? "member" : "members"}</p></div>{view === "Home" && <button className="secondary" onClick={() => go("Members")}>View members</button>}</div>
       <div className="balance-grid">{Object.entries(metrics.people).map(([id, person]) => <article className="balance-card panel" key={id}>
-        <header><span className="initial">{memberName(id).split(" ").slice(0, 2).map(word => word[0]).join("")}</span><div><h3>{memberName(id)}</h3><small>{id === actorId ? "Your account" : mess.members.find(member => member.id === id)?.active ? "Member" : "Former member"}</small></div><div className={person.balance < 0 ? "danger balance-amount" : "positive balance-amount"}><strong>{money(person.balance)}</strong><small>{person.balance < 0 ? "Owes" : person.balance > 0 ? "Credit" : "Settled"}</small></div></header>
+        <header><Avatar name={memberName(id)} url={mess.members.find(member => member.id === id)?.avatarUrl} /><div><h3>{memberName(id)}</h3><small>{id === actorId ? "Your account" : mess.members.find(member => member.id === id)?.active ? "Member" : "Former member"}</small></div><div className={person.balance < 0 ? "danger balance-amount" : "positive balance-amount"}><strong>{money(person.balance)}</strong><small>{person.balance < 0 ? "Owes" : person.balance > 0 ? "Credit" : "Settled"}</small></div></header>
         <dl className="balance-facts">
           <div><dt>Meals</dt><dd>{fmt(person.meals / 100)}</dd></div><div><dt>Deposits</dt><dd>{money(person.deposit)}</dd></div>
           <div><dt>Meal cost</dt><dd>{money(person.mealCost)}</dd></div><div><dt>Individual costs</dt><dd>{money(person.individual)}</dd></div>
@@ -177,6 +181,30 @@ export default function Dashboard() {
       setNotice("Select the " + label.toLowerCase() + " and copy it manually.");
       return false;
     }
+  }
+
+  async function uploadAvatar(file: File) {
+    if (file.size > 5 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setNotice("Choose a JPG, PNG or WebP image under 5 MB.");
+      return;
+    }
+    setPending(true);
+    try {
+      const image = await createImageBitmap(file);
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 192;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Image processing is unavailable.");
+        const size = Math.min(image.width, image.height);
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, 192, 192);
+        context.drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 192, 192);
+        await mutate("account", { action: "avatar", avatar: canvas.toDataURL("image/jpeg", 0.82).split(",")[1] });
+      } finally { image.close(); }
+    } catch {
+      setNotice("Could not read that image. Try another photo.");
+    } finally { setPending(false); }
   }
 
   async function mutate(path: string, body: object) {
@@ -310,17 +338,17 @@ export default function Dashboard() {
           <button className={view === "Reports" || view === "All Months" ? "selected" : ""} onClick={() => go("All Months")}><History size={18} aria-hidden="true" /> Reports</button>
           <button onClick={() => open("Help")}><CircleHelp size={18} aria-hidden="true" /> Help</button>
         </nav>}
-        <div className="top-actions"><button className="profile-shortcut" aria-label="Account profile" onClick={() => open("Profile")}><span>{data.account?.name}</span><span className="avatar">{data.account?.name.slice(0, 2).toUpperCase()}</span></button></div>
+        <div className="top-actions"><button className="profile-shortcut" aria-label="Account profile" onClick={() => go("Profile")}><span>{data.account?.name}</span><Avatar name={data.account?.name ?? ""} url={data.account?.avatarUrl} /></button></div>
       </header>
       <main className="content">
         {notice && !modal && <div role="status" className="notice">{notice}<button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={17} /></button></div>}
-        {isOnboarding ? <section className="panel onboarding"><h1>Set up your workspace</h1><p>Create your own mess or join one with an invitation code.</p><div className="actions"><button className="primary" onClick={() => open("Create mess")}>Create a mess</button><button className="secondary" onClick={() => open("Join mess")}>Join a mess</button></div></section> :
+        {isOnboarding && view !== "Profile" ? <section className="panel onboarding"><h1>Set up your workspace</h1><p>Create your own mess or join one with an invitation code.</p><div className="actions"><button className="primary" onClick={() => open("Create mess")}>Create a mess</button><button className="secondary" onClick={() => open("Join mess")}>Join a mess</button></div></section> :
         <>
           {(view !== "Home" || historyDepth > 0) && <div className="page-navigation" role="navigation" aria-label="Page shortcuts">
             <button className="secondary" onClick={goBack}><ArrowLeft size={17} aria-hidden="true" /> Back</button>
             {view !== "Home" && <button className="secondary" onClick={() => go("Home")}><House size={17} aria-hidden="true" /> Home</button>}
           </div>}
-          <div className="page-head"><div><h1>{view === "Reports" ? report.end ? report.name : "Active Month Details" : view === "All Months" ? "All Month Details" : view}</h1><p>{view === "Home" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + (view === "Reports" ? report.name : live.name)}</p></div>
+          <div className="page-head"><div><h1>{view === "Reports" ? report.end ? report.name : "Active Month Details" : view === "All Months" ? "All Month Details" : view}</h1><p>{view === "Profile" ? "Manage your personal account and profile photo." : view === "Home" ? "Meals, expenses, and balances for your shared home." : mess.name + " · " + (view === "Reports" ? report.name : live.name)}</p></div>
             {view === "Home" && manager && <div className="actions" aria-label="Quick actions"><button className="primary" onClick={() => entryForm("meal")}><Soup size={17} aria-hidden="true" /> Add meals</button><button className="secondary" onClick={() => entryForm("deposit")}><Wallet size={17} aria-hidden="true" /> Add deposit</button><button className="secondary" onClick={() => open("Add expense")}><ShoppingBag size={17} aria-hidden="true" /> Add expense</button></div>}
             {view === "Meals" && <div className="actions"><button className="secondary" onClick={() => open("Set meal request")}>{manager ? "Set meal request" : "My meal request"}</button>{manager && <button className="primary" onClick={() => entryForm("meal")}><Plus size={18} /> Add meals</button>}</div>}
             {view === "Deposits" && manager && <button className="primary" onClick={() => entryForm("deposit")}><Plus size={18} /> Add deposit</button>}
@@ -368,6 +396,9 @@ export default function Dashboard() {
               {member.id !== actorId && <div className="actions"><button className="text-button danger" onClick={() => open("Remove member:" + member.id)}>Remove</button></div>}</>}
           </section>)}</div></>}
 
+          {view === "Profile" && <section className="panel profile-panel"><header className="profile-cover"><Avatar name={data.account?.name ?? ""} url={data.account?.avatarUrl} /><div><h2>{data.account?.name}</h2><small>{isOnboarding ? "MealMeter account" : manager ? "Mess manager" : "Mess member"}</small></div></header><div className="profile-body"><div className="actions"><label className="secondary photo-upload">Choose profile photo<input type="file" accept="image/jpeg,image/png,image/webp" disabled={pending} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void uploadAvatar(file); }} /></label>{data.account?.avatarUrl && <button className="text-button danger" disabled={pending} onClick={() => void mutate("account", { action: "avatar", avatar: "" })}>Remove photo</button>}</div><h2>Account information</h2><form className="form" onSubmit={event => submit(event, fields => ({ action: "profile", name: fields.get("name"), phone: fields.get("phone") }), "account")}><Field name="Display name"><input name="name" defaultValue={data.account?.name} required maxLength={80} /></Field><Field name="Email"><input readOnly value={data.account?.email ?? ""} /></Field><Field name="Phone (optional)"><input name="phone" type="tel" autoComplete="tel" defaultValue={data.account?.phone} maxLength={30} /></Field><button className="primary" disabled={pending}>Save profile</button></form>
+        <div className="actions profile-actions"><button className="secondary" onClick={() => open("Change password")}>Change password</button><button className="text-button" disabled={pending} onClick={() => { go("Home", true); void mutate("account", { action: "logout" }); }}>Sign out</button></div></div></section>}
+
           {view === "Settings" && <div className="settings-grid">
             <section className="panel"><h2>Mess settings</h2><form className="form" onSubmit={event => { submit(event, fields => ({ action: "settings", name: fields.get("name"), currency: fields.get("currency"), cutoff: fields.get("cutoff") })); }}><Field name="Mess name"><input name="name" defaultValue={mess.name} required maxLength={100} readOnly={!manager} /></Field><Field name="Currency symbol"><input name="currency" required defaultValue={mess.currency} maxLength={8} readOnly={!manager} /></Field><Field name="Meal request cutoff (Dhaka time)"><input name="cutoff" type="time" defaultValue={mess.cutoff} required readOnly={!manager} /></Field>{manager && <button className="primary" disabled={pending}>Save settings</button>}</form></section>
             {manager && <section className="panel"><h2>Workspace administration</h2><p>Transfer manager access or delete this mess and its records.</p><div className="actions"><button className="secondary" onClick={() => open("Change manager")}>Change manager</button><button className="secondary danger" onClick={() => open("Delete mess")}>Delete mess</button></div></section>}
@@ -396,8 +427,7 @@ export default function Dashboard() {
         {modal === "Create account" && <small>Use at least 8 characters for your password.</small>}
         <button className="primary" disabled={pending}>{pending ? "Please wait…" : modal}</button><button type="button" className="text-button" disabled={pending} onClick={() => open(modal === "Sign in" ? "Create account" : "Sign in")}>{modal === "Sign in" ? "New here? Create an account" : "Already registered? Sign in"}</button>
       </form>}
-      {modal === "Profile" && <><form className="form" onSubmit={event => submit(event, fields => ({ action: "profile", name: fields.get("name"), phone: fields.get("phone") }), "account")}><Field name="Name"><input name="name" defaultValue={data.account?.name} required maxLength={80} /></Field><Field name="Email"><input readOnly value={data.account?.email ?? ""} /></Field><Field name="Phone (optional)"><input name="phone" type="tel" autoComplete="tel" defaultValue={data.account?.phone} maxLength={30} /></Field><button className="primary" disabled={pending}>Save profile</button></form>
-        <div className="actions profile-actions"><button className="secondary" onClick={() => open("Change password")}>Change password</button><button className="text-button" disabled={pending} onClick={() => { go("Home", true); void mutate("account", { action: "logout" }); }}>Sign out</button></div></>}
+
       {modal === "Change password" && <form className="form" onSubmit={event => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);

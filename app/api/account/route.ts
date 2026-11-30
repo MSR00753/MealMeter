@@ -3,12 +3,24 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { accounts, passwordHash, session, sessionSecret, signIn, verifyPassword } from "../../../lib/server/auth-and-db";
 
-const input = z.object({ action: z.enum(["signup", "login", "logout", "profile", "password"]), email: z.string().trim().toLowerCase().pipe(z.email().max(254)).optional(), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(1).max(128).optional(), newPassword: z.string().min(8).max(128).optional(), phone: z.string().trim().max(30).regex(/^[+0-9 ().-]*$/).optional() });
+const input = z.object({ action: z.enum(["signup", "login", "logout", "profile", "password", "avatar"]), email: z.string().trim().toLowerCase().pipe(z.email().max(254)).optional(), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(1).max(128).optional(), newPassword: z.string().min(8).max(128).optional(), phone: z.string().trim().max(30).regex(/^[+0-9 ().-]*$/).optional(), avatar: z.string().max(65000).regex(/^[A-Za-z0-9+/]*={0,2}$/).optional() });
 export async function POST(request: Request) {
   try {
     const body = input.parse(await request.json());
     if (body.action === "logout") {
       (await cookies()).delete("mealmeter");
+      return Response.json({ ok: true });
+    }
+    if (body.action === "avatar") {
+      const id = await session();
+      if (!id) return Response.json({ error: "Please sign in." }, { status: 401 });
+      if (!body.avatar) {
+        await accounts().updateOne({ _id: id }, { $unset: { avatar: "", avatarVersion: "" } });
+      } else {
+        const image = Buffer.from(body.avatar, "base64");
+        if (image.length < 4 || image[0] !== 255 || image[1] !== 216 || image.at(-2) !== 255 || image.at(-1) !== 217) return Response.json({ error: "Choose a supported profile image." }, { status: 400 });
+        await accounts().updateOne({ _id: id }, { $set: { avatar: body.avatar, avatarVersion: randomUUID() } });
+      }
       return Response.json({ ok: true });
     }
     if (body.action === "profile") {

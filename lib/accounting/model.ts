@@ -1,4 +1,4 @@
-﻿export type Member = { id: string; name: string; email: string; role: "manager" | "member"; active: boolean; permissions: boolean; bazar: string };
+export type Member = { id: string; name: string; email: string; role: "manager" | "member"; active: boolean; permissions: boolean; bazar: string; avatarUrl?: string };
 export type Kind = "meal" | "deposit" | "meal-cost" | "individual" | "shared";
 export type Entry = { id: string; kind: Kind; date: string; note: string; amount: number; members: string[]; meals: Record<string, [number, number, number]>; credit: boolean };
 export type Period = { id: string; name: string; start: string; end?: string; entries: Entry[]; opening: Record<string, number>; memberIds: string[] };
