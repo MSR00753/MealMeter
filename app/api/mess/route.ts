@@ -31,7 +31,7 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("manager"), id }),
   z.object({ action: z.literal("settings"), name: label, currency: z.string().trim().min(1).max(8), cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }),
   z.object({ action: z.literal("request"), member: id.optional(), meals: meal, auto: z.boolean() }),
-  z.object({ action: z.literal("read-activity"), through: z.number().int().nonnegative() }),
+  z.object({ action: z.literal("read-activity"), through: z.number().int().nonnegative(), messId: id.optional() }),
   z.object({ action: z.literal("delete"), name: label })
 ]);
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -143,9 +143,10 @@ export async function POST(request: Request) {
     const actor = mess.members.find(member => member.id === mess.links[accountId] && member.active);
     if (!actor) return fail("You do not have access to this mess.", 403);
     if (body.action === "read-activity") {
+      if (body.messId && body.messId !== mess._id) return fail("Your workspace changed. Open Notifications again.", 409);
       const through = Math.min(body.through, feed(mess, accountId, 0).events[0]?.sequence ?? 0);
       await accounts().updateOne({ _id: accountId }, { $max: { ["activityRead." + mess._id]: through } });
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, through });
     }
     const manager = actor.id === currentManager(mess);
     const ownRequest = body.action === "request" && (body.member ?? actor.id) === actor.id;

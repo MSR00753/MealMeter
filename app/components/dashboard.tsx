@@ -68,6 +68,8 @@ export default function Dashboard() {
   const dialog = useRef<HTMLElement>(null);
   const signedOut = !data.account;
   const mess = data.mess ?? emptyMess;
+  const accountEmail = data.account?.email;
+  const latestActivity = notifications.events[0]?.sequence ?? 0;
   const live = mess.periods[0];
   const actorId = data.memberId ?? "";
   const actor = mess.members.find(member => member.id === actorId);
@@ -118,7 +120,7 @@ export default function Dashboard() {
   useEffect(() => { void load().catch(error => setNotice(error.message)); }, []);
   useEffect(() => {
     const messId = data.mess?.id;
-    if (!messId) return;
+    if (!messId || !accountEmail) return;
     const activityPath = "/api/mess?activity=" + encodeURIComponent(messId);
     const controller = new AbortController();
     async function refresh() {
@@ -133,7 +135,7 @@ export default function Dashboard() {
         const next: NotificationFeed = await response.json();
         if (!Array.isArray(next.events) || controller.signal.aborted) return;
         setData(current => {
-          if (current.mess?.id !== messId) return current;
+          if (current.mess?.id !== messId || current.account?.email !== accountEmail) return current;
           return { ...current, notifications: mergeNotificationFeeds(current.notifications ?? emptyFeed, next) };
         });
       } catch {
@@ -148,7 +150,39 @@ export default function Dashboard() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [data.mess?.id]);
+  }, [accountEmail, data.mess?.id]);
+  useEffect(() => {
+    const messId = data.mess?.id;
+    if (view !== "Notifications" || !messId || !accountEmail || latestActivity <= notifications.readThrough) return;
+
+    let saving = false;
+    async function markVisibleActivityRead() {
+      if (saving || document.visibilityState === "hidden") return;
+      saving = true;
+      try {
+        const response = await fetch("/api/mess", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "read-activity", messId, through: latestActivity }),
+          keepalive: true
+        });
+        if (!response.ok) return;
+        const { through }: { through: number } = await response.json();
+        setData(current => {
+          const previous = current.notifications;
+          if (!previous || current.mess?.id !== messId || current.account?.email !== accountEmail || through <= previous.readThrough) return current;
+          return { ...current, notifications: mergeNotificationFeeds(previous, { ...previous, readThrough: through }) };
+        });
+      } catch {
+        // Keep the unread badge and manual fallback when saving fails.
+      } finally {
+        saving = false;
+      }
+    }
+    document.addEventListener("visibilitychange", markVisibleActivityRead);
+    void markVisibleActivityRead();
+    return () => document.removeEventListener("visibilitychange", markVisibleActivityRead);
+  }, [accountEmail, data.mess?.id, latestActivity, notifications.readThrough, view]);
   useEffect(() => {
     function restore() {
       setView(viewFromLocation());
@@ -484,7 +518,7 @@ export default function Dashboard() {
           </section>)}</div></>}
 
           {view === "Notifications" && <section className="activity-feed" aria-label="Your activity">
-            <div className="section-head"><div><h2>Your activity</h2><p>{notifications.unread ? notifications.unread + " unread" : "You're caught up"}</p></div>{notifications.unread > 0 && <button className="secondary" disabled={pending} onClick={() => void mutate("mess", { action: "read-activity", through: notifications.events[0].sequence })}>Mark all as read</button>}</div>
+            <div className="section-head"><div><h2>Your activity</h2><p>{notifications.unread ? notifications.unread + " unread" : "You're caught up"}</p></div>{notifications.unread > 0 && <button className="secondary" disabled={pending} onClick={() => void mutate("mess", { action: "read-activity", messId: mess.id, through: latestActivity })}>Mark all as read</button>}</div>
             {notifications.events.length === 0 && <div className="panel"><p>Updates about your meals, deposits and expenses will appear here.</p></div>}
             {notifications.events.map(event => {
               const Icon = activityIcons[event.category];
