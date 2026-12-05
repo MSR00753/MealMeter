@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Activity, ArrowDownLeft, ArrowLeft, Bell, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Trash2, UserCog, Users, UserRound, Wallet, X } from "lucide-react";
 import { kinds, requestDate, splitExpense, summaries, today, type Entry, type Kind, type Mess, type Period } from "../../lib/accounting/model";
 import { mergeNotificationFeeds, type NotificationFeed } from "../../lib/accounting/activity";
+import { currentPushEndpoint, DeviceNotifications, useAppInstall } from "./app-device";
 
 type Data = { account: { name: string; email: string; phone: string; avatarUrl?: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string>; notifications?: NotificationFeed };
 const nav = [
@@ -44,6 +45,7 @@ function Avatar({ name, url }: { name: string; url?: string }) {
 }
 
 export default function Dashboard() {
+  const installApp = useAppInstall();
   const [data, setData] = useState<Data>(empty);
   const notifications = data.notifications ?? emptyFeed;
   const [view, setView] = useState<View>("Home");
@@ -397,6 +399,7 @@ export default function Dashboard() {
           <button className="primary" onClick={() => open("Sign in")}><LogIn size={16} /> Sign in</button>
           <button className="secondary" onClick={() => open("Create account")}>Create an account</button>
         </div>
+        {installApp}
       </section>
     </main> : <div className="shell" data-view={view.toLowerCase()}>
     {drawer && <button className="backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
@@ -492,6 +495,7 @@ export default function Dashboard() {
           </section>)}</div></>}
 
           {view === "Notifications" && <section className="activity-feed" aria-label="Your activity">
+            <DeviceNotifications key={accountEmail} />
             <div className="section-head"><div><h2>Your activity</h2><p>{notifications.unread ? notifications.unread + " unread" : "You're caught up"}</p></div>{notifications.unread > 0 && <button className="secondary" disabled={pending} onClick={() => void mutate("mess", { action: "read-activity", messId: mess.id, through: latestActivity })}>Mark all as read</button>}</div>
             {notifications.events.length === 0 && <div className="panel"><p>Updates about your meals, deposits and expenses will appear here.</p></div>}
             {notifications.events.map(event => {
@@ -501,7 +505,7 @@ export default function Dashboard() {
             })}
           </section>}
           {view === "Profile" && <section className="panel profile-panel"><header className="profile-cover"><Avatar name={data.account?.name ?? ""} url={data.account?.avatarUrl} /><div><h2>{data.account?.name}</h2><small>{isOnboarding ? "MealMeter account" : manager ? "Mess manager" : "Mess member"}</small></div></header><div className="profile-body"><div className="actions"><label className="secondary photo-upload">Choose profile photo<input type="file" accept="image/jpeg,image/png,image/webp" disabled={pending} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void uploadAvatar(file); }} /></label>{data.account?.avatarUrl && <button className="text-button danger" disabled={pending} onClick={() => void mutate("account", { action: "avatar", avatar: "" })}>Remove photo</button>}</div><h2>Account information</h2><form className="form" onSubmit={event => submit(event, fields => ({ action: "profile", name: fields.get("name"), phone: fields.get("phone") }), "account")}><Field name="Display name"><input name="name" defaultValue={data.account?.name} required maxLength={80} /></Field><Field name="Email"><input readOnly value={data.account?.email ?? ""} /></Field><Field name="Phone (optional)"><input name="phone" type="tel" autoComplete="tel" defaultValue={data.account?.phone} maxLength={30} /></Field><button className="primary" disabled={pending}>Save profile</button></form>
-        <div className="actions profile-actions"><button className="secondary" onClick={() => open("Change password")}>Change password</button><button className="text-button" disabled={pending} onClick={() => { go("Home", true); void mutate("account", { action: "logout" }); }}>Sign out</button></div></div></section>}
+        {installApp}<div className="actions profile-actions"><button className="secondary" onClick={() => open("Change password")}>Change password</button><button className="text-button" disabled={pending} onClick={async () => { const pushEndpoint = await currentPushEndpoint().catch(() => undefined); go("Home", true); void mutate("account", { action: "logout", pushEndpoint }); }}>Sign out</button></div></div></section>}
 
           {view === "Settings" && <div className="settings-grid">
             <section className="panel"><h2>Mess settings</h2><form className="form" onSubmit={event => { submit(event, fields => ({ action: "settings", name: fields.get("name"), currency: fields.get("currency"), cutoff: fields.get("cutoff") })); }}><Field name="Mess name"><input name="name" defaultValue={mess.name} required maxLength={100} readOnly={!manager} /></Field><Field name="Currency symbol"><input name="currency" required defaultValue={mess.currency} maxLength={8} readOnly={!manager} /></Field><Field name="Meal request cutoff (Dhaka time)"><input name="cutoff" type="time" defaultValue={mess.cutoff} required readOnly={!manager} /></Field>{manager && <button className="primary" disabled={pending}>Save settings</button>}</form></section>

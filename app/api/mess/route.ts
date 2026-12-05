@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { z } from "zod";
 import { summaries, splitExpense, requestDate, today, type Entry, type Mess } from "../../../lib/accounting/model";
 import { accounts, database, session } from "../../../lib/server/auth-and-db";
 import type { MessActivity, NotificationFeed } from "../../../lib/accounting/activity";
+import { notifyDevices } from "../../../lib/server/device-push";
 
 type StoredActivity = Omit<MessActivity, "details"> & { personal?: Record<string, string> };
 type Stored = Omit<Mess, "id"> & { _id: string; accountIds: string[]; links: Record<string, string>; invites: Record<string, string>; managerId?: string; activity?: StoredActivity[] };
@@ -127,7 +129,9 @@ export async function POST(request: Request) {
         if (!pending || !member) return fail("Invitation code or account email does not match.");
         const joined = logEvent(pending, account.name, "You joined the mess", { [member.id]: pending.name });
         const updated = await collection().updateOne({ _id: pending._id, version: pending.version, ["invites." + member.id]: body.code }, { $set: { ["links." + accountId]: member.id, activity: [joined, ...(pending.activity ?? [])].slice(0, 100) }, $unset: { ["invites." + member.id]: "" }, $addToSet: { accountIds: accountId }, $inc: { version: 1 } });
-        return updated.modifiedCount ? Response.json({ ok: true }) : fail("The invitation or workspace changed. Try again.", 409);
+        if (!updated.modifiedCount) return fail("The invitation or workspace changed. Try again.", 409);
+        after(() => notifyDevices([accountId]));
+        return Response.json({ ok: true });
       }
       const now = today();
       if (body.start && body.start > now) return fail("Choose today or an earlier date for your first period.");
@@ -255,7 +259,13 @@ export async function POST(request: Request) {
     if (event) mess.activity = [event, ...(mess.activity ?? [])].slice(0, 100);
     const { _id, version, ...changes } = mess;
     const result = await collection().updateOne({ _id, version }, { $set: changes, $inc: { version: 1 } });
-    return result.modifiedCount ? Response.json({ ok: true }) : fail("Another update was saved first. Refresh and retry.", 409);
+    if (!result.modifiedCount) return fail("Another update was saved first. Refresh and retry.", 409);
+    if (event?.personal) {
+      const personal = event.personal;
+      const recipients = mess.accountIds.filter(account => Object.hasOwn(personal, mess.links[account]));
+      after(() => notifyDevices(recipients));
+    }
+    return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) return fail("Check the form values and try again.");
     if ((error as { code?: number }).code === 11000) return fail("Your mess already exists.", 409);

@@ -2,12 +2,19 @@ import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { accounts, passwordHash, session, sessionSecret, signIn, verifyPassword } from "../../../lib/server/auth-and-db";
+import { removeDevice } from "../../../lib/server/device-push";
 
 const input = z.object({ action: z.enum(["signup", "login", "logout", "profile", "password", "avatar"]), email: z.string().trim().toLowerCase().pipe(z.email().max(254)).optional(), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(1).max(128).optional(), newPassword: z.string().min(8).max(128).optional(), phone: z.string().trim().max(30).regex(/^[+0-9 ().-]*$/).optional(), avatar: z.string().max(65000).regex(/^[A-Za-z0-9+/]*={0,2}$/).optional() });
 export async function POST(request: Request) {
   try {
-    const body = input.parse(await request.json());
+    const payload = await request.json();
+    const body = input.parse(payload);
     if (body.action === "logout") {
+      const endpoint = z.string().max(2048).safeParse(payload.pushEndpoint);
+      if (endpoint.success) {
+        const id = await session();
+        if (id) await removeDevice(id, endpoint.data);
+      }
       (await cookies()).delete("mealmeter");
       return Response.json({ ok: true });
     }

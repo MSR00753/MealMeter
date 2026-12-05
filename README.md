@@ -21,6 +21,13 @@ With MongoDB running, start `npm.cmd run dev -- --hostname 127.0.0.1 --port 3174
 
 Use a Node.js host with Next.js support. Import the repository, set the same environment variables in the host, and allow that host to reach your MongoDB instance. For a self-managed Node.js host, run `npm ci`, `npm run build`, and `npm start` behind HTTPS. Production login cookies require HTTPS. Keep MongoDB credentials and the session secret in the host's environment settings.
 
+## Install and enable device notifications
+
+- Open MealMeter over HTTPS and select **Install app**. On iPhone and iPad, use **Share → Add to Home Screen**, then open MealMeter from the Home Screen.
+- Sign in inside the app. Open **Notifications → Enable device notifications** and grant permission. Repeat on each device you want to receive alerts on.
+- Alerts follow the same member targeting as the Notifications feed. The system alert opens the feed, where the member can see the details after signing in. MealMeter needs an internet connection to sync and save records.
+- Web Push signing keys and subscriptions are stored in MongoDB. Retain the `pushConfig` and `pushDevices` collections when restoring or migrating a production database.
+
 ## Accounting
 
 Meals and money are stored as integers in hundredths. Market expenses determine the meal rate. Meal charges allocate rounding differences so member charges always add up to the market total. Shared expenses split across selected members, and shopper credits split across the selected shoppers. Both allocate leftover cents so the original amount is preserved. A member's balance is their opening balance plus deposits minus expenses. Closing a period locks its entries, with an option to carry the closing balances forward.
