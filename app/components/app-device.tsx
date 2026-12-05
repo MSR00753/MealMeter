@@ -5,9 +5,27 @@ import { Bell, Download } from "lucide-react";
 
 type InstallPrompt = Event & { prompt(): Promise<{ outcome: "accepted" | "dismissed" }> };
 type InstallWindow = Window & { mealMeterInstallPrompt?: InstallPrompt };
-type AppNavigator = Navigator & { standalone?: boolean; install?: () => Promise<unknown> };
+type AppNavigator = Navigator & {
+  standalone?: boolean;
+  install?: () => Promise<unknown>;
+  getInstalledRelatedApps?: () => Promise<{ platform: string }[]>;
+};
+const installedKey = "mealmeter-app-installed";
 const appleMobile = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standaloneApp = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as AppNavigator).standalone === true;
+
+function storedInstallation() {
+  try { return localStorage.getItem(installedKey) === "yes"; } catch { return false; }
+}
+
+function storeInstallation(installed: boolean) {
+  try {
+    if (installed) localStorage.setItem(installedKey, "yes");
+    else localStorage.removeItem(installedKey);
+  } catch {
+    // The install state still works for the current tab if storage is blocked.
+  }
+}
 
 function installInstructions() {
   const agent = navigator.userAgent;
@@ -24,27 +42,63 @@ function installInstructions() {
 export function useAppInstall() {
   const [prompt, setPrompt] = useState<InstallPrompt>();
   const [webInstall, setWebInstall] = useState(false);
-  const [installed, setInstalled] = useState(false);
+  const [installed, setInstalled] = useState<boolean>();
   const [showHelp, setShowHelp] = useState(false);
+
+  function complete() {
+    storeInstallation(true);
+    setInstalled(true);
+    setPrompt(undefined);
+    setShowHelp(false);
+  }
 
   useEffect(() => {
     const standalone = window.matchMedia("(display-mode: standalone)");
-    const check = () => setInstalled(standaloneApp());
-    const capture = () => setPrompt((window as InstallWindow).mealMeterInstallPrompt);
-    const complete = () => {
-      setInstalled(true);
-      setPrompt(undefined);
+    let active = true;
+    const check = () => {
+      if (standaloneApp() || storedInstallation()) {
+        setInstalled(true);
+        return;
+      }
+      const detect = (navigator as AppNavigator).getInstalledRelatedApps?.();
+      if (!detect) { setInstalled(false); return; }
+      void detect.then(apps => {
+        if (!active) return;
+        if (apps.some(app => app.platform === "webapp")) complete();
+        else setInstalled(standaloneApp() || storedInstallation());
+      }).catch(() => { if (active) setInstalled(standaloneApp() || storedInstallation()); });
+    };
+    const capture = () => {
+      const event = (window as InstallWindow).mealMeterInstallPrompt;
+      if (!event || standaloneApp()) return;
+      // A new browser offer can also mean the app was uninstalled.
+      storeInstallation(false);
+      setPrompt(event);
+      setInstalled(false);
+    };
+    const sync = (event: StorageEvent) => { if (event.key === installedKey) check(); };
+    const refreshWorker = () => {
+      if (document.visibilityState === "visible" && "serviceWorker" in navigator) {
+        void navigator.serviceWorker.getRegistration().then(registration => registration?.update()).catch(() => {});
+      }
     };
     check();
     capture();
     setWebInstall(typeof (navigator as AppNavigator).install === "function");
     window.addEventListener("mealmeterinstallready", capture);
     window.addEventListener("appinstalled", complete);
+    window.addEventListener("storage", sync);
+    window.addEventListener("pageshow", check);
+    document.addEventListener("visibilitychange", refreshWorker);
     standalone.addEventListener("change", check);
     if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
     return () => {
+      active = false;
       window.removeEventListener("mealmeterinstallready", capture);
       window.removeEventListener("appinstalled", complete);
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("pageshow", check);
+      document.removeEventListener("visibilitychange", refreshWorker);
       standalone.removeEventListener("change", check);
     };
   }, []);
@@ -55,10 +109,11 @@ export function useAppInstall() {
         delete (window as InstallWindow).mealMeterInstallPrompt;
         setPrompt(undefined);
         const result = await prompt.prompt();
-        setShowHelp(result.outcome !== "accepted");
+        if (result.outcome === "accepted") complete();
+        else setShowHelp(true);
       } else if (webInstall) {
         await (navigator as AppNavigator).install?.();
-        setShowHelp(false);
+        complete();
       } else {
         setShowHelp(value => !value);
       }
@@ -67,7 +122,7 @@ export function useAppInstall() {
     }
   }
 
-  return installed ? null : <div className="device-action">
+  return installed !== false ? null : <div className="device-action">
     <button type="button" className="secondary" onClick={() => void install()}>
       <Download size={16} aria-hidden="true" /> {prompt || webInstall ? "Install app" : "How to install MealMeter"}
     </button>

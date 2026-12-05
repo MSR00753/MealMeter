@@ -12,7 +12,7 @@ self.addEventListener("activate", event => event.waitUntil(self.clients.claim())
 
 self.addEventListener("fetch", event => {
   if (event.request.mode !== "navigate" || new URL(event.request.url).pathname !== "/") return;
-  event.respondWith(fetch(event.request).catch(async () =>
+  event.respondWith(fetch(event.request, { cache: "no-cache" }).catch(async () =>
     await caches.match("/offline.html", { cacheName: offlineCache }) ?? Response.error()
   ));
 });
