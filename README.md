@@ -25,6 +25,7 @@ Use a Node.js host with Next.js support. Import the repository, set the same env
 
 - Open MealMeter over HTTPS and select **Install app**. On iPhone and iPad, use **Share → Add to Home Screen**, then open MealMeter from the Home Screen.
 - Sign in inside the app. Open **Notifications → Enable device notifications** and grant permission. Repeat on each device you want to receive alerts on.
+- Use **Send test notification** on the same screen to check that a system alert reaches that device.
 - Alerts follow the same member targeting as the Notifications feed. The system alert opens the feed, where the member can see the details after signing in. MealMeter needs an internet connection to sync and save records.
 - Web Push signing keys and subscriptions are stored in MongoDB. Retain the `pushConfig` and `pushDevices` collections when restoring or migrating a production database.
 

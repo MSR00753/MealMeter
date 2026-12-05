@@ -55,7 +55,7 @@ async function requestPush<T>(body?: object): Promise<T> {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
   } : { cache: "no-store" });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
   return result;
 }
 
@@ -101,24 +101,43 @@ export function DeviceNotifications() {
       }
       const registration = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
       const active = registration.active ? registration : await navigator.serviceWorker.ready;
-      let subscription = await active.pushManager.getSubscription();
+      const existing = await active.pushManager.getSubscription();
       if (enabled) {
-        if (subscription) {
-          await requestPush({ action: "disable", endpoint: subscription.endpoint });
-          await subscription.unsubscribe().catch(() => false);
+        if (existing) {
+          await requestPush({ action: "disable", endpoint: existing.endpoint });
+          await existing.unsubscribe().catch(() => false);
         }
         setEnabled(false);
         return;
       }
-      if (!subscription) {
-        const { publicKey } = await requestPush<{ publicKey: string }>();
-        const bytes = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-        subscription = await active.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
-      }
+      const { publicKey } = await requestPush<{ publicKey: string }>();
+      const bytes = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+      if (existing) await existing.unsubscribe();
+      const subscription = await active.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
       await requestPush({ ...subscription.toJSON(), action: "enable" });
       setEnabled(true);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not update device notifications.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendTest() {
+    setBusy(true);
+    setNotice("");
+    try {
+      const endpoint = await currentPushEndpoint();
+      if (!endpoint) {
+        setEnabled(false);
+        setNotice("Enable device notifications before sending a test.");
+        return;
+      }
+      await requestPush({ action: "test", endpoint });
+      setNotice("Test sent. Check this device's notifications.");
+    } catch (error) {
+      if ((error as { status?: number }).status === 410) setEnabled(false);
+      setNotice(error instanceof Error ? error.message : "Could not send the test notification.");
     } finally {
       setBusy(false);
     }
@@ -129,6 +148,7 @@ export function DeviceNotifications() {
     {supported ? <button type="button" className="secondary" disabled={busy} onClick={() => void toggle()}>
       <Bell size={16} aria-hidden="true" /> {enabled ? "Turn off device notifications" : "Enable device notifications"}
     </button> : <p>Device notifications require a supported browser. On iPhone or iPad, install MealMeter to your Home Screen first.</p>}
+    {enabled && <button type="button" className="secondary" disabled={busy} onClick={() => void sendTest()}>Send test notification</button>}
     {notice && <p role="status">{notice}</p>}
   </div>;
 }

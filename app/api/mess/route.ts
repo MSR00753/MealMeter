@@ -130,7 +130,7 @@ export async function POST(request: Request) {
         const joined = logEvent(pending, account.name, "You joined the mess", { [member.id]: pending.name });
         const updated = await collection().updateOne({ _id: pending._id, version: pending.version, ["invites." + member.id]: body.code }, { $set: { ["links." + accountId]: member.id, activity: [joined, ...(pending.activity ?? [])].slice(0, 100) }, $unset: { ["invites." + member.id]: "" }, $addToSet: { accountIds: accountId }, $inc: { version: 1 } });
         if (!updated.modifiedCount) return fail("The invitation or workspace changed. Try again.", 409);
-        after(() => notifyDevices([accountId]));
+        after(() => notifyDevices([accountId], joined.title, pending._id + ":" + joined.sequence));
         return Response.json({ ok: true });
       }
       const now = today();
@@ -261,9 +261,9 @@ export async function POST(request: Request) {
     const result = await collection().updateOne({ _id, version }, { $set: changes, $inc: { version: 1 } });
     if (!result.modifiedCount) return fail("Another update was saved first. Refresh and retry.", 409);
     if (event?.personal) {
-      const personal = event.personal;
+      const { personal, title, sequence } = event;
       const recipients = mess.accountIds.filter(account => Object.hasOwn(personal, mess.links[account]));
-      after(() => notifyDevices(recipients));
+      if (recipients.length) after(() => notifyDevices(recipients, title, _id + ":" + sequence));
     }
     return Response.json({ ok: true });
   } catch (error) {

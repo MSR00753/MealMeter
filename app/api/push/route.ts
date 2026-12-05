@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { session } from "../../../lib/server/auth-and-db";
-import { findDevice, pushKeys, removeDevice, saveDevice } from "../../../lib/server/device-push";
+import { findDevice, pushKeys, removeDevice, saveDevice, testDevice } from "../../../lib/server/device-push";
 
 const endpoint = z.url({ protocol: /^https$/ }).max(2048).refine(value => {
   const url = new URL(value);
@@ -14,6 +14,7 @@ const endpoint = z.url({ protocol: /^https$/ }).max(2048).refine(value => {
 });
 const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("status"), endpoint }),
+  z.object({ action: z.literal("test"), endpoint }),
   z.object({ action: z.literal("disable"), endpoint }),
   z.object({
     action: z.literal("enable"),
@@ -39,6 +40,14 @@ export async function POST(request: Request) {
     if (!accountId) return Response.json({ error: "Please sign in." }, { status: 401 });
     const body = command.parse(await request.json());
     if (body.action === "status") return Response.json({ enabled: !!await findDevice(accountId, body.endpoint) });
+    if (body.action === "test") {
+      const result = await testDevice(accountId, body.endpoint);
+      if (result === "cooldown") return Response.json({ error: "Wait 30 seconds before sending another test." }, { status: 429 });
+      if (result === "expired") {
+        return Response.json({ error: "This device needs to enable notifications again." }, { status: 410 });
+      }
+      return result === "accepted" ? Response.json({ ok: true }) : unavailable();
+    }
     if (body.action === "disable") await removeDevice(accountId, body.endpoint);
     else await saveDevice(accountId, { endpoint: body.endpoint, keys: body.keys });
     return Response.json({ ok: true });
