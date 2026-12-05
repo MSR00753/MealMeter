@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import Image from "next/image";
 import { Activity, ArrowDownLeft, ArrowLeft, Bell, CalendarDays, ChevronRight, CircleHelp, Copy, Download, History, House, LogIn, Menu, Plus, Settings, ShoppingBag, Soup, Trash2, UserCog, Users, UserRound, Wallet, X } from "lucide-react";
 import { kinds, requestDate, splitExpense, summaries, today, type Entry, type Kind, type Mess, type Period } from "../../lib/accounting/model";
-import type { NotificationFeed } from "../../lib/accounting/activity";
+import { mergeNotificationFeeds, type NotificationFeed } from "../../lib/accounting/activity";
 
 type Data = { account: { name: string; email: string; phone: string; avatarUrl?: string } | null; mess: Mess | null; memberId?: string; invites?: Record<string, string>; notifications?: NotificationFeed };
 const nav = [
@@ -109,7 +109,11 @@ export default function Dashboard() {
     const response = await fetch("/api/mess", { cache: "no-store" });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
-    setData(result);
+    const next: Data = result;
+    setData(current => {
+      if (!next.notifications || !next.mess || current.mess?.id !== next.mess.id || current.account?.email !== next.account?.email) return next;
+      return { ...next, notifications: mergeNotificationFeeds(current.notifications ?? emptyFeed, next.notifications) };
+    });
   }
   useEffect(() => { void load().catch(error => setNotice(error.message)); }, []);
   useEffect(() => {
@@ -130,10 +134,7 @@ export default function Dashboard() {
         if (!Array.isArray(next.events) || controller.signal.aborted) return;
         setData(current => {
           if (current.mess?.id !== messId) return current;
-          const previous = current.notifications ?? emptyFeed;
-          const events = (previous.events[0]?.sequence ?? 0) > (next.events[0]?.sequence ?? 0) ? previous.events : next.events;
-          const readThrough = Math.max(previous.readThrough, next.readThrough);
-          return { ...current, notifications: { events, readThrough, unread: events.filter(event => event.sequence > readThrough).length } };
+          return { ...current, notifications: mergeNotificationFeeds(current.notifications ?? emptyFeed, next) };
         });
       } catch {
         // A later refresh will retry without interrupting the workspace.
