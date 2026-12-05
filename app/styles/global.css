@@ -5,7 +5,7 @@
 body { margin:0; font-family: "Segoe UI", Arial, sans-serif; color:var(--ink); background:var(--bg); }
 button { cursor:pointer; }
 button:disabled { cursor:wait; opacity:.6; }
-button:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid #30a47a; outline-offset:3px; }
+button:focus-visible, a[href]:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid #30a47a; outline-offset:3px; }
 button, input, select { font:inherit; }
 h1,h2,p { margin:0; }
 h1 { font-size:clamp(1.9rem, 4vw, 2.65rem); line-height:1.08; letter-spacing:-.055em; font-weight:750; }
@@ -31,7 +31,6 @@ nav button,.help { display:flex; align-items:center; gap:10px; text-align:left; 
 .workspace-nav > button,.nav-manager > button { min-height:39px; padding:4px 7px; }
 .nav-manager { display:grid; gap:4px; border-top:1px solid var(--line); margin-top:5px; padding-top:7px; }
 nav .selected,.tabs .selected { background:var(--page-tint); color:var(--page-accent); font-weight:700; }
-nav button:hover,.help:hover { background:#eae5f5; }
 .help { margin-top:auto; }
 .topbar { position:sticky; top:0; z-index:3; min-height:69px; padding:12px clamp(17px,3vw,34px); background:linear-gradient(110deg,#fff 32%,#f0e9ff 77%,#e6f4ff); display:flex; align-items:center; justify-content:space-between; gap:14px; border-bottom:1px solid var(--line); }
 .top-shortcuts { display:flex; justify-content:center; flex-wrap:wrap; gap:5px; }
@@ -46,19 +45,13 @@ nav button:hover,.help:hover { background:#eae5f5; }
 .page-head { margin-bottom:24px; padding-left:13px; border-left:4px solid var(--page-accent); }
 .page-navigation { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:15px; }
 .page-navigation .secondary { color:var(--page-accent); border-color:var(--line); }
-.page-navigation .secondary:hover { background:var(--page-tint); }
 .primary,.secondary,.hero-button { min-height:42px; border:1px solid transparent; border-radius:10px; padding:8px 14px; display:inline-flex; align-items:center; justify-content:center; gap:8px; font-weight:650; font-size:.9rem; }
 .primary { background:var(--green); color:white; }
-.primary:hover { background:var(--dark); }
 .primary,.secondary,.hero-button { transition:background-color .2s ease, box-shadow .2s ease, transform .2s ease; }
-.primary:hover,.hero-button:hover { box-shadow:0 5px 12px #0a362827; transform:translateY(-2px); }
 .secondary { background:#fff; color:var(--dark); border-color:#ccdcd3; }
-.secondary:hover { background:#f1f8f4; }
 .text-button { padding:6px 0; color:var(--green); font-weight:650; font-size:.9rem; }
-.text-button:hover { text-decoration:underline; }
 .copy-control { display:inline-flex; align-items:center; gap:6px; }
 .icon-button { display:inline-grid; place-items:center; width:40px; height:40px; border-radius:9px; }
-.icon-button:hover { background:#eaf2ed; }
 .hero { position:relative; isolation:isolate; padding:30px clamp(20px,4vw,40px); display:flex; align-items:center; overflow:hidden; min-height:255px; border-radius:19px; color:white; background:#053e2f; }
 .hero::after { content:""; position:absolute; z-index:-1; inset:0; background:url("/meal-table.jpg") 63% center/cover no-repeat; transform-origin:73% center; animation:photo-enter 1.65s ease-out both; }
 .hero::before { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#072e23b8 0%,#072e2366 42%,transparent 76%); }
@@ -88,7 +81,7 @@ nav button:hover,.help:hover { background:#eae5f5; }
 .market-card { overflow:hidden; padding:0; }
 .market-photo { position:relative; overflow:hidden; height:130px; background:#214c3a; }
 .market-photo img { object-fit:cover; object-position:50% 58%; transition:transform .65s ease; }
-.market-card:hover img,.market-card:focus-within img { transform:scale(1.06); }
+.market-card:focus-within img { transform:scale(1.06); }
 .market-copy { padding:16px 19px; }
 .person { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:58px; border-top:1px solid var(--line); padding:8px 0; }
 .person:first-of-type,.balances .section-head { margin-bottom:13px; }
@@ -131,7 +124,7 @@ footer img { object-fit:contain; }
 .form { display:grid; gap:12px; margin-top:12px; }
 .expense-options { display:grid; gap:9px; }
 .expense-option { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; text-align:left; border:1px solid var(--line); border-radius:10px; color:var(--ink); }
-.expense-option:hover,.expense-option:focus-visible { background:#f4efff; border-color:#d3c2ed; }
+.expense-option:focus-visible { background:#f4efff; border-color:#d3c2ed; }
 .expense-option small { margin-top:2px; }
 .expense-option > svg { flex:none; color:#6443aa; }
 .month-list { display:grid; gap:9px; }
@@ -146,7 +139,6 @@ input[type=checkbox] { width:17px; height:17px; accent-color:var(--green); }
 .member-choice { padding:8px 0; border-top:1px solid var(--line); }
 .inline-form { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
 .destructive { background:#a52c32; }
-.destructive:hover { background:#801e24; }
 .mobile-menu,.mobile-brand,.backdrop { display:none; }
 @keyframes photo-enter { from { transform:scale(1.09); } to { transform:scale(1); } }
 @keyframes panel-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
@@ -199,7 +191,7 @@ input[type=checkbox] { width:17px; height:17px; accent-color:var(--green); }
 .photo-upload input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
 .photo-upload:focus-within { outline:2px solid #6443aa; outline-offset:2px; }
 .bell-shortcut { display:grid; place-items:center; position:relative; width:42px; height:42px; border-radius:12px; background:#ffe9e4; color:#a53848; }
-.bell-shortcut:hover,.bell-shortcut[aria-current] { background:#ffd5cd; }
+.bell-shortcut[aria-current] { background:#ffd5cd; }
 .bell-badge { position:absolute; top:-5px; right:-5px; display:grid; place-items:center; min-width:20px; height:20px; padding-inline:4px; border:2px solid white; border-radius:10px; background:#aa3047; color:white; font-size:10px; font-weight:750; }
 .activity-feed { display:grid; gap:11px; max-width:850px; margin-inline:auto; }
 .activity-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:12px; }
@@ -235,3 +227,38 @@ input[type=checkbox] { width:17px; height:17px; accent-color:var(--green); }
 .report-more { display:flex; width:max-content; margin:14px auto 0; }
 .balance-equation { display:grid; gap:4px; margin-top:13px; }
 @media (max-width:700px) { .month-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); } .report-entry { padding:10px; gap:8px; } }
+
+.brand,.mobile-brand,.profile-shortcut,.notice button { border-radius:9px; }
+button,.photo-upload,input,select { transition:background-color .16s ease, border-color .16s ease, box-shadow .16s ease; }
+.panel,.stat,.workspace,.report-entry { transition:box-shadow .16s ease; }
+tbody :is(td,th),.person,.summary > div,.member-choice,.check { transition:background-color .16s ease; }
+
+@media (hover:hover) {
+  :is(nav button,.help,.brand,.mobile-brand,.profile-shortcut,.tabs button,.notice button):not(:disabled,.selected):hover {
+    background:#eae5f5;
+  }
+  button.selected:not(:disabled):hover { box-shadow:inset 0 0 0 2px #8060b775; }
+  .bell-shortcut:not(:disabled):hover { background:#ffc9bd; }
+  .icon-button:not(:disabled):hover { background:#eaf2ed; }
+  .primary:not(:disabled):hover { background:var(--dark); }
+  .destructive:not(:disabled):hover { background:#801e24; }
+  .hero-button:not(:disabled):hover { background:#edfaf2; }
+  :is(.primary,.hero-button):not(:disabled):hover { box-shadow:0 4px 10px #0a362827; }
+  button.secondary:not(:disabled):hover,.photo-upload:has(input:enabled):hover { background:#eaf5ee; }
+  .page-navigation .secondary:not(:disabled):hover { background:var(--page-tint); }
+  .expense-option:not(:disabled):hover { background:#f4efff; border-color:#d3c2ed; }
+  .text-button:not(:disabled):hover,a[href]:hover { text-decoration:underline; }
+
+  :is(.panel,.stat,.workspace,.report-entry):hover {
+    box-shadow:0 0 0 1px #8060b75e, 0 4px 12px #35245612;
+  }
+  .market-card:hover img { transform:scale(1.06); }
+  tbody tr:hover > td,.person:hover,.summary > div:hover,.member-choice:hover,.check:hover {
+    background:#f6f2fc;
+  }
+  tbody tr:hover > th { background:#ede5f9; }
+  :is(input:not([type=checkbox],[type=file]),select):enabled:hover {
+    background:#fdfbff;
+    border-color:#a890c7;
+  }
+}
