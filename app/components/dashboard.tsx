@@ -311,34 +311,8 @@ export default function Dashboard() {
 
   async function download(period: Period) {
     try {
-      const { jsPDF } = await import("jspdf");
-      const pdf = new jsPDF();
-      const safe = (value: string) => value.replace(/[^\x20-\x7e]/g, "?");
-      const totals = summaries(period);
-      let y = 20;
-      const line = (value: string) => {
-        const wrapped: string[] = pdf.splitTextToSize(safe(value), 175);
-        for (const row of wrapped) {
-          if (y > 275) { pdf.addPage(); y = 20; }
-          pdf.text(row, 17, y);
-          y += 7;
-        }
-      };
-      pdf.setFontSize(19);
-      line("MealMeter | " + mess.name);
-      pdf.setFontSize(11);
-      line(period.name + " | " + period.start + " to " + (period.end ?? today()));
-      line("Meals: " + fmt(totals.meals) + " | Meal rate: " + fmt(totals.rate / 100));
-      line("Opening balance: " + fmt(totals.opening / 100) + " | Deposits: " + fmt(totals.deposit / 100));
-      line("Market: " + fmt(totals.market / 100) + " | Individual: " + fmt(totals.individual / 100) + " | Shared: " + fmt(totals.shared / 100));
-      line("Closing balance: " + fmt(totals.balance / 100));
-      y += 4;
-      for (const [id, person] of Object.entries(totals.people)) line(memberName(id) + " | Meals " + fmt(person.meals / 100) + " | Deposits " + fmt(person.deposit / 100) + " | Cost " + fmt(person.cost / 100) + " | Balance " + fmt(person.balance / 100));
-      y += 4;
-      for (const row of [...period.entries].sort((a, b) => b.date.localeCompare(a.date))) {
-        const details = row.kind === "meal" ? Object.entries(row.meals).map(([id, units]) => memberName(id) + " " + units.map(unit => fmt(unit / 100)).join("/")).join(", ") : fmt(row.amount / 100) + " " + row.members.map(memberName).join(", ");
-        line(row.date + " | " + kinds[row.kind] + " | " + details + " " + row.note);
-      }
+      const { createStatement } = await import("../../lib/accounting/statement");
+      const pdf = createStatement(period, mess.name, mess.currency, memberName);
       pdf.save("mealmeter-" + period.start + ".pdf");
     } catch { setNotice("Could not generate the PDF."); }
   }
