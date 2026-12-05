@@ -81,12 +81,16 @@ function describeEntry(mess: Stored, item: Entry) {
   if (item.kind === "meal") {
     return Object.fromEntries(Object.entries(item.meals).map(([member, meals]) => [member, item.date + " · " + mealBreakdown(meals)]));
   }
-  if (item.kind === "shared" || (item.kind === "meal-cost" && item.credit)) {
-    const label = item.kind === "shared" ? "Your share: " : "Your deposit credit: ";
-    return Object.fromEntries(splitExpense(item.amount, item.members).map(share => [share.id, item.date + " · " + label + money(share.amount)]));
+  if (item.kind === "shared") {
+    return Object.fromEntries(splitExpense(item.amount, item.members).map(share => [share.id, item.date + " · Your share: " + money(share.amount)]));
   }
   if (item.kind === "meal-cost") {
-    return Object.fromEntries(item.members.map(member => [member, item.date + " · You were listed as a shopper."]));
+    // Market costs affect the period's meal rate even without a listed shopper.
+    const details = Object.fromEntries(mess.periods[0].memberIds.map(member => [member, item.date + " · Market cost: " + money(item.amount)]));
+    for (const shopper of splitExpense(item.amount, item.members)) {
+      details[shopper.id] = item.date + (item.credit ? " · Your deposit credit: " + money(shopper.amount) : " · You were listed as a shopper.");
+    }
+    return details;
   }
   return Object.fromEntries(item.members.map(member => [member, item.date + " · " + money(item.amount)]));
 }
