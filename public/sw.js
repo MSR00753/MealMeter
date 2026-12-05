@@ -1,5 +1,21 @@
-self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+const offlineCache = "mealmeter-offline-v1";
+self.addEventListener("install", event => event.waitUntil((async () => {
+  try {
+    const cache = await caches.open(offlineCache);
+    await cache.add("/offline.html");
+  } catch {
+    // Push and online navigation can still work if the offline page could not be saved.
+  }
+  await self.skipWaiting();
+})()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+
+self.addEventListener("fetch", event => {
+  if (event.request.mode !== "navigate" || new URL(event.request.url).pathname !== "/") return;
+  event.respondWith(fetch(event.request).catch(async () =>
+    await caches.match("/offline.html", { cacheName: offlineCache }) ?? Response.error()
+  ));
+});
 
 self.addEventListener("push", event => {
   let update = {};

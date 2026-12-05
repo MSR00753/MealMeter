@@ -121,6 +121,9 @@ footer img { object-fit:contain; }
 .dialog .section-head { margin-bottom:12px; }
 .dialog > .primary,.dialog > .text-button { margin-top:12px; }
 .profile-actions { margin-top:14px; }
+.device-actions { display:flex; flex-wrap:wrap; gap:8px 12px; }
+.device-action { margin-top:8px; }
+.device-action > button + button { margin-left:8px; }
 .form { display:grid; gap:12px; margin-top:12px; }
 .expense-options { display:grid; gap:9px; }
 .expense-option { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; text-align:left; border:1px solid var(--line); border-radius:10px; color:var(--ink); }

@@ -450,6 +450,10 @@ export default function Dashboard() {
 
           {view === "Home" && <>
             <section className="hero"><div><span className="hero-period"><CalendarDays size={15} /> {live.name}</span><h2>{mess.name}</h2><p>{fmt(metrics.meals)} meals recorded across {active.length} members</p><button className="hero-button" onClick={() => { setReportId(live.id); go("Reports"); }}>View current report</button></div></section>
+            <div className="device-actions">
+              {installApp}
+              <DeviceNotifications key={accountEmail} onHome />
+            </div>
             <div className="stats">{stats.map(({ label, value, icon: Icon, note, color }) => <section className={"stat stat-" + color} key={label}><span className={"stat-icon " + color}><Icon size={21} /></span><div>{label}</div><strong>{value}</strong><small>{note}</small></section>)}</div>
             <div className="overview-grid">
               {memberCards()}
